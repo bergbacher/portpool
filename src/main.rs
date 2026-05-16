@@ -10,9 +10,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 mod config;
 mod identity;
+mod process;
 
 use crate::config::{CONFIG_FILE, PortConfig};
 use crate::identity::Identity;
+use crate::process::{kill_pid, port_owner};
 
 const ENV_FILE: &str = ".portpool.env";
 const FIRST_DYNAMIC_PORT: u16 = 30_000;
@@ -676,68 +678,6 @@ fn run_compose(app: &App, leases: &[Lease], args: &[String]) -> Result<i32> {
         .stderr(Stdio::inherit());
     let status = command.status().context("failed to run docker compose")?;
     Ok(status.code().unwrap_or(1))
-}
-
-#[derive(Debug)]
-struct PortOwner {
-    pid: u32,
-    command: String,
-    known: bool,
-}
-
-impl PortOwner {
-    fn display(&self) -> String {
-        if self.command.is_empty() {
-            format!("pid {}", self.pid)
-        } else {
-            format!("{} pid {}", self.command, self.pid)
-        }
-    }
-}
-
-fn port_owner(port: u16, protocol: &str) -> Result<Option<PortOwner>> {
-    if protocol != "tcp" {
-        return Ok(None);
-    }
-
-    let output = Command::new("lsof")
-        .args(["-nP", "-iTCP", "-sTCP:LISTEN"])
-        .arg(format!("-i:{port}"))
-        .arg("-FpPc")
-        .output();
-
-    let output = match output {
-        Ok(output) if output.status.success() => output,
-        _ => return Ok(None),
-    };
-
-    let text = String::from_utf8_lossy(&output.stdout);
-    let mut pid = None;
-    let mut command = String::new();
-    for line in text.lines() {
-        if let Some(value) = line.strip_prefix('p') {
-            pid = value.parse::<u32>().ok();
-        } else if let Some(value) = line.strip_prefix('c') {
-            command = value.to_string();
-        }
-    }
-
-    Ok(pid.map(|pid| PortOwner {
-        pid,
-        command,
-        known: true,
-    }))
-}
-
-fn kill_pid(pid: u32) -> Result<()> {
-    let status = Command::new("kill")
-        .arg(pid.to_string())
-        .status()
-        .with_context(|| format!("failed to kill pid {pid}"))?;
-    if !status.success() {
-        bail!("kill failed for pid {pid}");
-    }
-    Ok(())
 }
 
 fn port_is_available(port: u16, protocol: &str) -> bool {
