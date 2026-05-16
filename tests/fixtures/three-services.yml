@@ -1,0 +1,12 @@
+services:
+  web:
+    target: 3000
+    env: PORT
+
+  api:
+    target: 8080
+    env: API_PORT
+
+  postgres:
+    target: 5432
+    env: POSTGRES_PORT

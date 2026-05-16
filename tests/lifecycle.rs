@@ -1,0 +1,128 @@
+use assert_cmd::Command;
+use predicates::prelude::*;
+use std::fs;
+use tempfile::tempdir;
+
+fn portpool(repo: &std::path::Path, home: &std::path::Path) -> Command {
+    let mut cmd = Command::cargo_bin("portpool").expect("binary should build");
+    cmd.current_dir(repo)
+        .env("HOME", home)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null");
+    cmd
+}
+
+fn init_repo(repo: &std::path::Path) {
+    std::process::Command::new("git")
+        .arg("init")
+        .arg("-q")
+        .current_dir(repo)
+        .status()
+        .unwrap();
+    std::process::Command::new("git")
+        .args(["config", "user.email", "t@example.invalid"])
+        .current_dir(repo)
+        .status()
+        .unwrap();
+    std::process::Command::new("git")
+        .args(["config", "user.name", "Test"])
+        .current_dir(repo)
+        .status()
+        .unwrap();
+    std::process::Command::new("git")
+        .args([
+            "remote",
+            "add",
+            "origin",
+            "https://example.invalid/test.git",
+        ])
+        .current_dir(repo)
+        .status()
+        .unwrap();
+}
+
+#[test]
+fn lifecycle_init_setup_release_clean() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    portpool(&repo, home_tmp.path())
+        .arg("init")
+        .assert()
+        .success();
+    assert!(repo.join(".ports.yml").exists());
+
+    fs::write(
+        repo.join(".ports.yml"),
+        include_str!("fixtures/three-services.yml"),
+    )
+    .unwrap();
+
+    portpool(&repo, home_tmp.path())
+        .arg("setup")
+        .assert()
+        .success();
+    let env_text = fs::read_to_string(repo.join(".portpool.env")).unwrap();
+    assert!(env_text.contains("PORT="));
+    assert!(env_text.contains("API_PORT="));
+    assert!(env_text.contains("POSTGRES_PORT="));
+    assert!(env_text.contains("COMPOSE_PROJECT_NAME="));
+
+    portpool(&repo, home_tmp.path())
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("web")
+                .and(predicate::str::contains("api"))
+                .and(predicate::str::contains("postgres")),
+        );
+
+    portpool(&repo, home_tmp.path())
+        .arg("release")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Released 3 lease(s)"));
+
+    portpool(&repo, home_tmp.path())
+        .arg("clean")
+        .assert()
+        .success();
+}
+
+#[test]
+fn init_twice_errors_second_time() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    portpool(&repo, home_tmp.path())
+        .arg("init")
+        .assert()
+        .success();
+    portpool(&repo, home_tmp.path())
+        .arg("init")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("already exists"));
+}
+
+#[test]
+fn update_check_without_install_metadata_says_not_wired() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    portpool(&repo, home_tmp.path())
+        .args(["update", "--check"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("No Portpool installer metadata"));
+}
