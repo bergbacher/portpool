@@ -97,3 +97,47 @@ fn stable_hash(value: &str) -> String {
     value.hash(&mut hasher);
     format!("{:016x}", hasher.finish())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stable_hash_is_deterministic() {
+        let h1 = stable_hash("hello");
+        let h2 = stable_hash("hello");
+        assert_eq!(h1, h2);
+    }
+
+    #[test]
+    fn stable_hash_differs_per_input() {
+        let h1 = stable_hash("hello");
+        let h2 = stable_hash("world");
+        assert_ne!(h1, h2);
+    }
+
+    #[test]
+    fn sanitize_compose_name_lowercases() {
+        assert_eq!(sanitize_compose_name("Hello"), "hello");
+    }
+
+    #[test]
+    fn sanitize_compose_name_collapses_runs() {
+        assert_eq!(sanitize_compose_name("a--b"), "a-b");
+    }
+
+    #[test]
+    fn sanitize_compose_name_replaces_invalid() {
+        assert_eq!(sanitize_compose_name("foo.bar"), "foo-bar");
+    }
+
+    #[test]
+    fn sanitize_compose_name_keeps_underscores() {
+        assert_eq!(sanitize_compose_name("my_service"), "my_service");
+    }
+
+    #[test]
+    fn sanitize_compose_name_fallback_for_empty() {
+        assert_eq!(sanitize_compose_name(""), "portpool");
+    }
+}
