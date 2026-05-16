@@ -52,3 +52,68 @@ impl App {
         self.setup()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ServiceConfig;
+    use std::collections::BTreeMap;
+
+    fn fixture_app(home: &std::path::Path, services: Vec<&str>) -> App {
+        // Build a fake identity pointed at home (so state_dir lands there)
+        // and a config with the given service names.
+        let identity = Identity {
+            repo_root: home.to_path_buf(),
+            repo_id: "test-repo".into(),
+            repo_name: "test-repo".into(),
+            worktree_id: home.display().to_string(),
+            worktree_name: "test".into(),
+            compose_project_name: "test-repo-test-deadbeef".into(),
+        };
+        let mut svc_map = BTreeMap::new();
+        for s in services {
+            svc_map.insert(
+                s.to_string(),
+                ServiceConfig {
+                    target: 3000,
+                    env: format!("{}_PORT", s.to_uppercase()),
+                    protocol: None,
+                },
+            );
+        }
+        let config = PortConfig { services: svc_map };
+        let db = crate::lease::LeaseDb::open_at(&home.join("leases.sqlite")).unwrap();
+        App {
+            identity,
+            config,
+            db,
+        }
+    }
+
+    #[test]
+    fn ensure_setup_reallocates_when_service_renamed() {
+        let dir = tempfile::tempdir().unwrap();
+        let app1 = fixture_app(dir.path(), vec!["web", "api"]);
+        let _ = app1.setup().unwrap();
+        drop(app1);
+
+        // Reopen with a renamed service
+        let app2 = fixture_app(dir.path(), vec!["web", "gateway"]);
+        let leases = app2.ensure_setup().unwrap();
+        let names: std::collections::BTreeSet<&str> =
+            leases.iter().map(|l| l.service_name.as_str()).collect();
+        assert!(names.contains("gateway"), "expected gateway in {:?}", names);
+    }
+
+    #[test]
+    fn ensure_setup_skip_when_names_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = fixture_app(dir.path(), vec!["web", "api"]);
+        let first = app.setup().unwrap();
+        let second = app.ensure_setup().unwrap();
+        // Same host_ports across both calls (no reallocation)
+        let ports1: Vec<u16> = first.iter().map(|l| l.host_port).collect();
+        let ports2: Vec<u16> = second.iter().map(|l| l.host_port).collect();
+        assert_eq!(ports1, ports2);
+    }
+}

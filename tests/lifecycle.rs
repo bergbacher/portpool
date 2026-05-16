@@ -126,3 +126,120 @@ fn update_check_without_install_metadata_says_not_wired() {
         .success()
         .stdout(predicate::str::contains("No Portpool installer metadata"));
 }
+
+#[test]
+fn setup_after_service_rename_creates_lease_for_new_name() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    portpool(&repo, home_tmp.path())
+        .arg("init")
+        .assert()
+        .success();
+    fs::write(
+        repo.join(".ports.yml"),
+        include_str!("fixtures/three-services.yml"),
+    )
+    .unwrap();
+    portpool(&repo, home_tmp.path())
+        .arg("setup")
+        .assert()
+        .success();
+
+    // Rename `api` to `gateway` in .ports.yml
+    let original = fs::read_to_string(repo.join(".ports.yml")).unwrap();
+    let renamed = original
+        .replace("  api:", "  gateway:")
+        .replace("API_PORT", "GATEWAY_PORT");
+    fs::write(repo.join(".ports.yml"), renamed).unwrap();
+
+    portpool(&repo, home_tmp.path())
+        .arg("setup")
+        .assert()
+        .success();
+    let env_text = fs::read_to_string(repo.join(".portpool.env")).unwrap();
+    assert!(
+        env_text.contains("GATEWAY_PORT="),
+        "expected GATEWAY_PORT in env:\n{env_text}"
+    );
+}
+
+#[test]
+fn forget_explicit_name_yes_removes_leases() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    portpool(&repo, home_tmp.path())
+        .arg("init")
+        .assert()
+        .success();
+    fs::write(
+        repo.join(".ports.yml"),
+        include_str!("fixtures/three-services.yml"),
+    )
+    .unwrap();
+    portpool(&repo, home_tmp.path())
+        .arg("setup")
+        .assert()
+        .success();
+
+    portpool(&repo, home_tmp.path())
+        .args(["forget", "portpool-test", "--yes"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "Forgot 3 lease(s) for portpool-test",
+        ));
+
+    portpool(&repo, home_tmp.path())
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("No leases found"));
+}
+
+#[test]
+fn forget_unknown_name_errors() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    portpool(&repo, home_tmp.path()).arg("init").assert().success();
+    fs::write(repo.join(".ports.yml"), include_str!("fixtures/three-services.yml")).unwrap();
+    portpool(&repo, home_tmp.path()).arg("setup").assert().success();
+
+    portpool(&repo, home_tmp.path())
+        .args(["forget", "does-not-exist", "--yes"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "no worktree found with name 'does-not-exist'",
+        ));
+}
+
+#[test]
+fn kill_yes_with_no_targets_exits_clean() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    portpool(&repo, home_tmp.path())
+        .arg("init")
+        .assert()
+        .success();
+
+    portpool(&repo, home_tmp.path())
+        .args(["kill", "--yes"])
+        .assert()
+        .success();
+}
