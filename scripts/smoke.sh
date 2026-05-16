@@ -82,22 +82,28 @@ run_step "status (empty)" "$BIN" status
 run_step "clean (empty)"  "$BIN" clean
 run_step "update --check" "$BIN" update --check
 
-# Mask dynamic values. Order matters: tempdir paths first (they
-# would otherwise get partially eaten by the numeric and hex
-# regexes below), then numeric/hex masks.
+# Mask dynamic values. Order matters:
+#   1. tempdir paths first — they would otherwise get partially
+#      eaten by the numeric/hex masks below.
+#   2. hex masks before the decimal-port mask, most specific first —
+#      an 8-char hex hash can contain 4-5 consecutive decimal digits
+#      (≈30% of the time for an 8-hex slice), and if the decimal mask
+#      runs first, it eats part of the hash and HASH8 no longer
+#      matches.
+#
 #   - $WORKTREE_DIR -> WORKTREE_DIR
 #   - $REPO_TMP     -> REPO_TMP
 #   - $HOME_TMP     -> HOME_TMP
-#   - 4-5 digit numbers (host ports) -> PORT
 #   - 16-hex lowercase chunks (stable_hash output) -> HASH16
-#   - 8-hex lowercase boundaries (compose project-name hash slice) -> HASH8
+#   - 8-hex lowercase boundary (compose project-name hash slice) -> HASH8
+#   - 4-5 digit numbers (host ports) -> PORT
 sed -E \
     -e "s|$WORKTREE_DIR|WORKTREE_DIR|g" \
     -e "s|$REPO_TMP|REPO_TMP|g" \
     -e "s|$HOME_TMP|HOME_TMP|g" \
-    -e 's/[0-9]{4,5}/PORT/g' \
     -e 's/[0-9a-f]{16}/HASH16/g' \
     -e 's/-[0-9a-f]{8}([^0-9a-f]|$)/-HASH8\1/g' \
+    -e 's/[0-9]{4,5}/PORT/g' \
     "$TRANSCRIPT" >"$MASKED"
 
 BASELINE="$REPO_ROOT/scripts/smoke.baseline.txt"
