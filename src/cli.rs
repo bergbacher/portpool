@@ -49,6 +49,15 @@ pub(crate) enum Commands {
         #[arg(short, long)]
         yes: bool,
     },
+    /// Delete every lease for a chosen worktree.
+    Forget {
+        /// Worktree name (as shown in `portpool status`). Optional;
+        /// when omitted, opens an interactive picker.
+        worktree: Option<String>,
+        /// Skip the confirmation prompt.
+        #[arg(short, long)]
+        yes: bool,
+    },
     /// Release this worktree's leases without killing processes.
     Release,
     /// Remove stale leases.

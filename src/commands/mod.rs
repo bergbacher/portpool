@@ -1,6 +1,7 @@
 pub(crate) mod clean;
 pub(crate) mod compose;
 pub(crate) mod env;
+pub(crate) mod forget;
 pub(crate) mod init;
 pub(crate) mod kill;
 pub(crate) mod ps;

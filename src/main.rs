@@ -66,6 +66,10 @@ fn run() -> Result<ExitCode> {
             commands::kill::cmd_kill(&cwd, service.as_deref(), docker || all, yes)?;
             Ok(ExitCode::SUCCESS)
         }
+        Commands::Forget { worktree, yes } => {
+            commands::forget::cmd_forget(&cwd, worktree.as_deref(), yes)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Commands::Release => {
             commands::release::cmd_release(&cwd)?;
             Ok(ExitCode::SUCCESS)
