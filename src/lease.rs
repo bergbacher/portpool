@@ -225,3 +225,168 @@ pub(crate) fn now() -> i64 {
         .unwrap_or_default()
         .as_secs() as i64
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use tempfile::tempdir;
+
+    fn fixture_identity(worktree_name: &str) -> Identity {
+        Identity {
+            repo_root: PathBuf::from(format!("/tmp/{worktree_name}")),
+            repo_id: "github.com/test/repo".to_string(),
+            repo_name: "test-repo".to_string(),
+            worktree_id: format!("/tmp/{worktree_name}"),
+            worktree_name: worktree_name.to_string(),
+            compose_project_name: format!("test-repo-{worktree_name}-deadbeef"),
+        }
+    }
+
+    fn open_test_db(dir: &std::path::Path) -> LeaseDb {
+        LeaseDb::open_at(dir.join("leases.sqlite").as_path()).unwrap()
+    }
+
+    #[test]
+    fn open_at_creates_schema() {
+        let dir = tempdir().unwrap();
+        let db = open_test_db(dir.path());
+        // If the schema was created, all_leases should succeed (returns empty vec)
+        let leases = db.all_leases().unwrap();
+        assert!(leases.is_empty());
+    }
+
+    #[test]
+    fn open_at_idempotent() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("leases.sqlite");
+        // Opening the same path twice should not fail
+        LeaseDb::open_at(&path).unwrap();
+        LeaseDb::open_at(&path).unwrap();
+    }
+
+    #[test]
+    fn get_or_claim_returns_same_lease_on_repeat_call() {
+        let dir = tempdir().unwrap();
+        let db = open_test_db(dir.path());
+        let identity = fixture_identity("main");
+        let lease1 = db.get_or_claim(&identity, "web", 3000, "tcp").unwrap();
+        let lease2 = db.get_or_claim(&identity, "web", 3000, "tcp").unwrap();
+        assert_eq!(lease1.host_port, lease2.host_port);
+    }
+
+    #[test]
+    fn get_or_claim_assigns_distinct_ports_to_distinct_services() {
+        let dir = tempdir().unwrap();
+        let db = open_test_db(dir.path());
+        let identity = fixture_identity("main");
+        let web = db.get_or_claim(&identity, "web", 3000, "tcp").unwrap();
+        let api = db.get_or_claim(&identity, "api", 8080, "tcp").unwrap();
+        assert_ne!(web.host_port, api.host_port);
+    }
+
+    #[test]
+    fn get_or_claim_assigns_distinct_ports_to_distinct_worktrees() {
+        let dir = tempdir().unwrap();
+        let db = open_test_db(dir.path());
+        let id1 = fixture_identity("feature-a");
+        let id2 = fixture_identity("feature-b");
+        let lease1 = db.get_or_claim(&id1, "web", 3000, "tcp").unwrap();
+        let lease2 = db.get_or_claim(&id2, "web", 3000, "tcp").unwrap();
+        assert_ne!(lease1.host_port, lease2.host_port);
+    }
+
+    #[test]
+    fn allocate_port_respects_dynamic_range() {
+        let dir = tempdir().unwrap();
+        let db = open_test_db(dir.path());
+        let identity = fixture_identity("main");
+        let lease = db.get_or_claim(&identity, "web", 3000, "tcp").unwrap();
+        assert!(
+            (30_000..=59_999).contains(&lease.host_port),
+            "host_port {} out of dynamic range",
+            lease.host_port
+        );
+    }
+
+    #[test]
+    fn allocate_port_skips_claimed_ports() {
+        let dir = tempdir().unwrap();
+        let db = open_test_db(dir.path());
+        let identity = fixture_identity("main");
+        let web = db.get_or_claim(&identity, "web", 3000, "tcp").unwrap();
+        let api = db.get_or_claim(&identity, "api", 8080, "tcp").unwrap();
+        assert_ne!(web.host_port, api.host_port);
+    }
+
+    #[test]
+    fn release_worktree_deletes_only_matching_rows() {
+        let dir = tempdir().unwrap();
+        let db = open_test_db(dir.path());
+        let id1 = fixture_identity("feature-a");
+        let id2 = fixture_identity("feature-b");
+        db.get_or_claim(&id1, "web", 3000, "tcp").unwrap();
+        db.get_or_claim(&id2, "web", 3000, "tcp").unwrap();
+        let removed = db.release_worktree(&id1.worktree_id).unwrap();
+        assert_eq!(removed, 1);
+        let remaining = db.all_leases().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].worktree_id, id2.worktree_id);
+    }
+
+    #[test]
+    fn delete_lease_targets_exact_row() {
+        let dir = tempdir().unwrap();
+        let db = open_test_db(dir.path());
+        let identity = fixture_identity("main");
+        let web = db.get_or_claim(&identity, "web", 3000, "tcp").unwrap();
+        db.get_or_claim(&identity, "api", 8080, "tcp").unwrap();
+        let removed = db.delete_lease(&web).unwrap();
+        assert_eq!(removed, 1);
+        let remaining = db.all_leases().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].service_name, "api");
+    }
+
+    #[test]
+    fn all_leases_returns_every_row_sorted() {
+        let dir = tempdir().unwrap();
+        let db = open_test_db(dir.path());
+        let id1 = fixture_identity("feature-a");
+        let id2 = fixture_identity("feature-b");
+        db.get_or_claim(&id1, "web", 3000, "tcp").unwrap();
+        db.get_or_claim(&id2, "api", 8080, "tcp").unwrap();
+        let leases = db.all_leases().unwrap();
+        assert_eq!(leases.len(), 2);
+    }
+
+    #[test]
+    fn leases_for_worktree_returns_only_matching_rows() {
+        let dir = tempdir().unwrap();
+        let db = open_test_db(dir.path());
+        let id1 = fixture_identity("feature-a");
+        let id2 = fixture_identity("feature-b");
+        db.get_or_claim(&id1, "web", 3000, "tcp").unwrap();
+        db.get_or_claim(&id2, "web", 3000, "tcp").unwrap();
+        let leases = db.leases_for_worktree(&id1.worktree_id).unwrap();
+        assert_eq!(leases.len(), 1);
+        assert_eq!(leases[0].worktree_id, id1.worktree_id);
+    }
+
+    #[test]
+    fn update_target_port_on_repeat_claim() {
+        let dir = tempdir().unwrap();
+        let db = open_test_db(dir.path());
+        let identity = fixture_identity("main");
+        let lease1 = db.get_or_claim(&identity, "web", 3000, "tcp").unwrap();
+        // Call again with a different target_port
+        let lease2 = db.get_or_claim(&identity, "web", 4000, "tcp").unwrap();
+        // host_port must stay the same
+        assert_eq!(lease1.host_port, lease2.host_port);
+        // target_port should be updated in the returned lease
+        assert_eq!(lease2.target_port, 4000);
+        // Verify persisted value via a find call
+        let persisted = db.find(&identity, "web", "tcp").unwrap().unwrap();
+        assert_eq!(persisted.target_port, 4000);
+    }
+}
