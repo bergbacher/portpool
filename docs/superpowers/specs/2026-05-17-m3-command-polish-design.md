@@ -38,10 +38,10 @@ Close the interactive list-and-delete TODO with a new `portpool forget` command,
 
 | File | Change |
 |---|---|
-| `Cargo.toml` | Add `dialoguer = { version = "0.11", default-features = false, features = ["fuzzy-select"] }` to `[dependencies]` |
-| `src/cli.rs` | Add `Forget` variant to `Commands` enum: `Forget { worktree_id: Option<String>, yes: bool }` |
+| `Cargo.toml` | Add `dialoguer = { version = "0.11", default-features = false }` to `[dependencies]` — we use `MultiSelect` and `Confirm`, both in the base crate (no feature flag needed). |
+| `src/cli.rs` | Add `Forget` variant to `Commands` enum: `Forget { worktree: Option<String>, yes: bool }` — the positional arg is a worktree NAME (not a full path), matched against `worktree_name` in the lease DB. |
 | `src/commands/mod.rs` | Register `pub(crate) mod forget;` |
-| `src/commands/forget.rs` | New file: `pub(crate) fn cmd_forget(cwd: &Path, worktree_id: Option<&str>, yes: bool) -> Result<()>` |
+| `src/commands/forget.rs` | New file: `pub(crate) fn cmd_forget(cwd: &Path, worktree: Option<&str>, yes: bool) -> Result<()>` |
 | `src/commands/status.rs` | Update `cmd_status` to use the new two-label vocabulary (`active` / `stale`) — remove the `"occupied"` arm |
 | `src/commands/kill.rs` | Tighten the confirmation prompt; verify `--yes` short-circuits correctly when no targets exist |
 | `src/process.rs` | Remove `PortOwner.known` field; `port_owner` stops setting it; consumers simplify accordingly |
@@ -59,25 +59,26 @@ Close the interactive list-and-delete TODO with a new `portpool forget` command,
 ### Surface
 
 ```bash
-portpool forget                  # interactive picker; lists every known worktree in the lease DB, user picks one or more to delete
-portpool forget <worktree-id>    # non-interactive; deletes the named worktree's leases directly
-portpool forget --yes            # skip confirmation; with no <worktree-id>, requires interactive picker to have selections (no-op if empty)
-portpool forget <id> --yes       # delete <id>'s leases without confirmation
+portpool forget                      # interactive multi-select picker
+portpool forget <worktree-name>      # non-interactive; matches by worktree_name (the column shown in portpool status)
+portpool forget --yes                # interactive picker, skip confirmation
+portpool forget <name> --yes         # delete <name>'s leases without confirmation
 ```
 
 ### Behavior
 
-1. List all worktrees from `LeaseDb::all_leases()`, grouped by `(repo_id, worktree_id)`. Each row shows `worktree_name`, the count of leases, the `repo_name`.
-2. If `<worktree-id>` was supplied on the CLI: skip the picker; require an exact match against an existing `worktree_id`; bail with a clear error if no match.
-3. If no arg: open a `dialoguer::FuzzySelect` (multi-select). User picks ≥1 worktree(s).
-4. If neither `--yes` nor empty selection: confirm `"Forget N worktree(s) and their lease assignments? [y/N] "`.
-5. Call `LeaseDb::release_worktree(&id)` for each selected. Print `"Forgot N lease(s) for <worktree_name>"` per worktree.
+1. List all worktrees from `LeaseDb::all_leases()`, grouped by `(repo_id, worktree_id)`. Each row shows `worktree_name (repo_name) — N lease(s)`.
+2. If `<worktree-name>` was supplied on the CLI: filter the lease set by `worktree_name == arg`. If exactly one worktree matches → use it (skip picker). If multiple match (same name in different repos) → `bail!("ambiguous worktree name '{name}' — matches {n} worktrees. Run 'portpool forget' (no arg) to disambiguate interactively.")`. If zero match → `bail!("no worktree found with name '{name}'")`.
+3. If no arg: open `dialoguer::MultiSelect` (multi-select). User picks ≥1 worktree(s). Empty selection → print `"Nothing to forget"` and exit 0.
+4. If `!yes` and selection non-empty: prompt with `dialoguer::Confirm`: `"Forget N worktree(s) and their lease assignments?"` default no. If declined → print `"Aborted"` and exit 0.
+5. Call `LeaseDb::release_worktree(&worktree_id)` for each selected. Print `"Forgot N lease(s) for <worktree_name>"` per worktree.
 
 ### Edge cases
 
 - DB empty: print `"No worktrees recorded"` and exit 0
-- CLI-supplied id with no match: `bail!("no worktree found with id {id}")`
-- Non-interactive context (e.g. piped stdin) with no `<worktree-id>`: dialoguer falls back to error; we wrap that as `bail!("no worktree id supplied and stdin is not a terminal")`
+- CLI-supplied name with no match: `bail!("no worktree found with name '{name}'")`
+- CLI-supplied name with ambiguous matches: `bail!("ambiguous worktree name … run 'portpool forget' to disambiguate")`
+- Non-interactive context (e.g. piped stdin) with no `<worktree-name>`: `dialoguer::MultiSelect::interact()` fails; we wrap that as `bail!("no worktree name supplied and stdin is not a terminal; pass <worktree-name> explicitly when piping")`
 
 ### Distinction from `portpool clean`
 
@@ -162,7 +163,7 @@ A grep of all `bail!` / `anyhow!` / `context!` strings reveals ~15 messages. Mos
 | `src/commands/init.rs::cmd_init` | `"{path} already exists"` | `".ports.yml already exists at {path}"` |
 | `src/commands/run.rs::cmd_run` | `"missing command after --"` | `"missing command after '--' (example: portpool run -- pnpm dev)"` |
 | `src/commands/compose.rs::cmd_compose` | `"missing docker compose command"` | `"missing docker compose subcommand (example: portpool compose up)"` |
-| `src/commands/forget.rs` (new) | n/a | `"no worktree found with id {id}"`, `"no worktree id supplied and stdin is not a terminal"` |
+| `src/commands/forget.rs` (new) | n/a | `"no worktree found with name '{name}'"`, `"ambiguous worktree name '{name}' — matches {n} worktrees. Run 'portpool forget' (no arg) to disambiguate interactively."`, `"no worktree name supplied and stdin is not a terminal; pass <worktree-name> explicitly when piping"` |
 
 Existing messages NOT touched (already clear): `"failed to write {path}"`, `"failed to run git {args}"`, `"failed to read current directory"`, etc.
 
@@ -172,7 +173,8 @@ Existing messages NOT touched (already clear): `"failed to write {path}"`, `"fai
 - `cargo clippy --locked --all-targets --all-features -- -D warnings` passes
 - `cargo fmt --all -- --check` passes
 - `portpool forget` interactively lists worktrees and removes selected ones
-- `portpool forget <id> --yes` removes leases non-interactively
+- `portpool forget <name> --yes` removes leases non-interactively (matching by `worktree_name`)
+- Ambiguous `<name>` (same worktree-name in two repos) produces a clear error pointing to interactive mode
 - `portpool status` no longer prints `"occupied"` — only `"active"` or `"stale"`
 - The three M1 deferred findings are all fixed (verified by grep: `grep -n "known: true" src/process.rs` returns no match; `grep -n "self.db.init()" src/app.rs` returns no match; `App::ensure_setup` uses `BTreeSet` comparison)
 - `TODO.md` no longer contains entry #1 (interactive list-and-delete)
