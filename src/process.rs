@@ -5,7 +5,6 @@ use std::process::Command;
 pub(crate) struct PortOwner {
     pub(crate) pid: u32,
     pub(crate) command: String,
-    pub(crate) known: bool,
 }
 
 impl PortOwner {
@@ -45,11 +44,7 @@ pub(crate) fn port_owner(port: u16, protocol: &str) -> Result<Option<PortOwner>>
         }
     }
 
-    Ok(pid.map(|pid| PortOwner {
-        pid,
-        command,
-        known: true,
-    }))
+    Ok(pid.map(|pid| PortOwner { pid, command }))
 }
 
 pub(crate) fn kill_pid(pid: u32) -> Result<()> {

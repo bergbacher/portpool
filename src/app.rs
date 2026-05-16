@@ -24,7 +24,6 @@ impl App {
     }
 
     pub(crate) fn setup(&self) -> Result<Vec<Lease>> {
-        self.db.init()?;
         let mut leases = Vec::new();
         for (service_name, service) in &self.config.services {
             let lease = self.db.get_or_claim(
@@ -42,7 +41,11 @@ impl App {
 
     pub(crate) fn ensure_setup(&self) -> Result<Vec<Lease>> {
         let leases = self.db.leases_for_worktree(&self.identity.worktree_id)?;
-        if leases.len() == self.config.services.len() {
+        let lease_names: std::collections::BTreeSet<&str> =
+            leases.iter().map(|l| l.service_name.as_str()).collect();
+        let config_names: std::collections::BTreeSet<&str> =
+            self.config.services.keys().map(|s| s.as_str()).collect();
+        if lease_names == config_names {
             env::write_env_file(&self.identity, &self.config, &leases)?;
             return Ok(leases);
         }

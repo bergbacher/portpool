@@ -23,10 +23,11 @@ pub(crate) fn cmd_status(cwd: &Path, all: bool) -> Result<()> {
     );
     for lease in leases {
         let owner = port_owner(lease.host_port, &lease.protocol)?;
+        // "active" = lease has a host listener; "stale" = lease present but no listener.
+        // "orphan" (a listener on a dynamic port with NO lease) is not detected in v1.
         let status = match &owner {
-            Some(owner) if owner.known => "active",
-            Some(_) => "occupied",
-            None => "free",
+            Some(_) => "active",
+            None => "stale",
         };
         println!(
             "{:<18} {:<18} {:<8} {:<9} {:<8} {}",
