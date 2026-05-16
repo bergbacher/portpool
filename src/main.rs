@@ -1,8 +1,6 @@
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
 use std::net::{TcpListener, UdpSocket};
@@ -10,11 +8,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod config;
 mod identity;
 
+use crate::config::{CONFIG_FILE, PortConfig};
 use crate::identity::Identity;
 
-const CONFIG_FILE: &str = ".ports.yml";
 const ENV_FILE: &str = ".portpool.env";
 const FIRST_DYNAMIC_PORT: u16 = 30_000;
 const LAST_DYNAMIC_PORT: u16 = 59_999;
@@ -247,47 +246,6 @@ impl App {
             self.identity.compose_project_name.clone(),
         ));
         pairs
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-struct PortConfig {
-    services: BTreeMap<String, ServiceConfig>,
-}
-
-impl PortConfig {
-    fn load(repo_root: &Path) -> Result<Self> {
-        let path = repo_root.join(CONFIG_FILE);
-        let content =
-            fs::read_to_string(&path).with_context(|| format!("missing {}", path.display()))?;
-        let config: PortConfig = serde_yaml::from_str(&content)
-            .with_context(|| format!("failed to parse {}", path.display()))?;
-        if config.services.is_empty() {
-            bail!("{CONFIG_FILE} must define at least one service");
-        }
-        for (name, service) in &config.services {
-            validate_service_name(name)?;
-            if service.env.trim().is_empty() {
-                bail!("service {name} has an empty env name");
-            }
-            if service.target == 0 {
-                bail!("service {name} target port must be greater than zero");
-            }
-        }
-        Ok(config)
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-struct ServiceConfig {
-    target: u16,
-    env: String,
-    protocol: Option<String>,
-}
-
-impl ServiceConfig {
-    fn protocol(&self) -> &str {
-        self.protocol.as_deref().unwrap_or("tcp")
     }
 }
 
@@ -838,19 +796,6 @@ fn truncate(value: &str, max: usize) -> String {
         let prefix: String = value.chars().take(max - 1).collect();
         format!("{prefix}…")
     }
-}
-
-fn validate_service_name(name: &str) -> Result<()> {
-    if name.is_empty() {
-        bail!("service name cannot be empty");
-    }
-    if !name
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
-    {
-        bail!("service name {name:?} may only contain letters, numbers, '-' and '_'");
-    }
-    Ok(())
 }
 
 fn confirm(prompt: &str) -> Result<bool> {
