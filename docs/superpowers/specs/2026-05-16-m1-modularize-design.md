@@ -43,7 +43,7 @@ The binary crate gets these modules, all wired via `mod` in `src/main.rs`. Each 
 | `src/lease.rs` | SQLite store + allocation | `pub(crate) struct Lease`, `pub(crate) struct LeaseDb` + all DB methods; `pub(crate) fn state_dir`, `pub(crate) fn now`; private: `row_to_lease`, `FIRST_DYNAMIC_PORT`, `LAST_DYNAMIC_PORT`, `port_is_available` |
 | `src/env.rs` | `.portpool.env` rendering + gitignore wiring | `pub(crate) const ENV_FILE`; `pub(crate) fn write_env_file`, `pub(crate) fn env_pairs`, `pub(crate) fn ensure_gitignore`, `pub(crate) fn shell_quote` |
 | `src/process.rs` | `lsof`-based process inspection + kill | `pub(crate) struct PortOwner`; `pub(crate) fn port_owner`, `pub(crate) fn kill_pid` |
-| `src/compose.rs` | `docker compose` wrapper | `pub(crate) fn run_compose` |
+| `src/compose.rs` | `docker compose` wrapper | `pub(crate) fn run_compose(identity: &Identity, args: &[String]) -> Result<i32>` |
 | `src/commands/mod.rs` | Shared command helpers | `pub(crate) fn confirm`, `pub(crate) fn truncate` |
 | `src/commands/init.rs` | `portpool init` | `pub(crate) fn cmd_init` |
 | `src/commands/setup.rs` | `portpool setup` (delegates to `App::setup`, owns its output) | `pub(crate) fn cmd_setup`; private: `print_setup` |
@@ -53,7 +53,7 @@ The binary crate gets these modules, all wired via `mod` in `src/main.rs`. Each 
 | `src/commands/status.rs` | `portpool status [--all]` | `pub(crate) fn cmd_status` |
 | `src/commands/ps.rs` | `portpool ps` | `pub(crate) fn cmd_ps`; private: `print_processes` |
 | `src/commands/kill.rs` | `portpool kill …` | `pub(crate) fn cmd_kill` |
-| `src/commands/release.rs` | `portpool release` | `pub(crate) fn cmd_release` |
+| `src/commands/release.rs` | `portpool release` | `pub(crate) fn cmd_release` (owns its own "Released N lease(s)…" output line) |
 | `src/commands/clean.rs` | `portpool clean [--all]` | `pub(crate) fn cmd_clean` |
 | `src/commands/update.rs` | `portpool update [--check]` | `pub(crate) fn cmd_update` |
 
@@ -61,6 +61,8 @@ The binary crate gets these modules, all wired via `mod` in `src/main.rs`. Each 
 
 - **`App` in `app.rs`**: It bundles all three lower-level concepts (identity/config/db) and exposes setup orchestration. Putting it in any single one of those modules would create an inverted dependency. `architecture.md` calls this "orchestration" — naming the file `app.rs` because `orchestration.rs` is awkward; the canonical name in CLI Rust is `App`.
 - **`App` does NOT own env rendering anymore**: `App::write_env` and `App::env_pairs` move out. `App::setup` now calls `env::write_env_file(&self.identity, &self.config, &leases)` and `env::env_pairs(&self.config, &self.identity, &leases)`. Keeps env-rendering a pure function of (identity, config, leases).
+- **`compose::run_compose` does NOT write the env file**: the current monolith writes env as a side effect inside `run_compose` (line 741). Post-split, `run_compose` takes only `(&Identity, &[String])` and assumes the env file is already on disk. Callers (`cmd_compose`, `cmd_kill`) get fresh leases + write env first via `App::ensure_setup()`, then call `compose::run_compose`. This breaks the inverted dependency that would otherwise force `compose.rs` to import `app.rs` or `env.rs`.
+- **`cmd_release` owns its own output**: the current monolith prints "Released N lease(s)…" directly in `main.rs::run()` (line 94). Post-split, that line moves into `cmd_release` so `main.rs::run()` uniformly delegates to a `cmd_<name>(...)` function for every command.
 - **`port_is_available` in `lease.rs`**: Its only caller is `LeaseDb::allocate_port`. Conceptually it's process-touching, but co-locating it with the allocator keeps the allocation algorithm readable.
 - **`ensure_gitignore` in `env.rs`**: Its job is to make sure `.portpool.env` is ignored — same artifact family.
 - **`state_dir` in `lease.rs` (not its own file)**: Two callers (`LeaseDb::open` and `cmd_update`). Not enough for `paths.rs`. Tiny pub(crate) re-export.
