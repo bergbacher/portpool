@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 pub(crate) fn cmd_run(cwd: &Path, command: &[String]) -> Result<i32> {
     if command.is_empty() {
-        bail!("missing command after --");
+        bail!("missing command after '--' (example: portpool run -- pnpm dev)");
     }
     let app = App::load(cwd)?;
     let leases = app.ensure_setup()?;

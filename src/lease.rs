@@ -179,7 +179,10 @@ impl LeaseDb {
             }
             candidate += 1;
         }
-        bail!("no available {protocol} ports in {FIRST_DYNAMIC_PORT}-{LAST_DYNAMIC_PORT}")
+        bail!(
+            "no available {protocol} ports in {FIRST_DYNAMIC_PORT}-{LAST_DYNAMIC_PORT} \
+             — run 'portpool status --all' to see existing leases"
+        )
     }
 
     fn is_claimed(&self, port: u16, protocol: &str) -> Result<bool> {

@@ -14,12 +14,16 @@ pub(crate) struct PortConfig {
 impl PortConfig {
     pub(crate) fn load(repo_root: &Path) -> Result<Self> {
         let path = repo_root.join(CONFIG_FILE);
-        let content =
-            fs::read_to_string(&path).with_context(|| format!("missing {}", path.display()))?;
+        let content = fs::read_to_string(&path).with_context(|| {
+            format!(
+                "no .ports.yml found at {} — run 'portpool init' to create one",
+                path.display()
+            )
+        })?;
         let config: PortConfig = serde_yaml::from_str(&content)
-            .with_context(|| format!("failed to parse {}", path.display()))?;
+            .with_context(|| format!("could not parse {} as YAML", path.display()))?;
         if config.services.is_empty() {
-            bail!("{CONFIG_FILE} must define at least one service");
+            bail!(".ports.yml must define at least one service under 'services:'");
         }
         for (name, service) in &config.services {
             validate_service_name(name)?;

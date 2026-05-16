@@ -9,7 +9,7 @@ pub(crate) fn cmd_init(cwd: &Path) -> Result<()> {
     let identity = Identity::detect(cwd)?;
     let path = identity.repo_root.join(CONFIG_FILE);
     if path.exists() {
-        bail!("{} already exists", path.display());
+        bail!(".ports.yml already exists at {}", path.display());
     }
     let sample = r#"services:
   web:

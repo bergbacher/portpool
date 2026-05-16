@@ -52,7 +52,16 @@ pub(crate) fn cmd_kill(cwd: &Path, service: Option<&str>, docker: bool, yes: boo
                 app.identity.compose_project_name
             );
         }
-        if !confirm("Continue? [y/N] ")? {
+        let prompt = if docker {
+            format!(
+                "Kill {} process(es) and stop docker compose project {}?",
+                owners.len(),
+                app.identity.compose_project_name
+            )
+        } else {
+            format!("Kill {} process(es)?", owners.len())
+        };
+        if !confirm(&format!("{prompt} [y/N] "))? {
             println!("Aborted");
             return Ok(());
         }

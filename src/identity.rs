@@ -17,7 +17,7 @@ pub(crate) struct Identity {
 impl Identity {
     pub(crate) fn detect(cwd: &Path) -> Result<Self> {
         let repo_root =
-            git(cwd, &["rev-parse", "--show-toplevel"]).context("not inside a Git worktree")?;
+            git(cwd, &["rev-parse", "--show-toplevel"]).context("current directory is not inside a Git worktree (portpool needs git to identify the repo + worktree)")?;
         let repo_root = PathBuf::from(repo_root).canonicalize()?;
         let remote = git(&repo_root, &["config", "--get", "remote.origin.url"]).ok();
         let repo_id = remote.unwrap_or_else(|| repo_root.display().to_string());
