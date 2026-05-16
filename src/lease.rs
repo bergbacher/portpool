@@ -316,7 +316,15 @@ mod tests {
         let identity = fixture_identity("main");
         let web = db.get_or_claim(&identity, "web", 3000, "tcp").unwrap();
         let api = db.get_or_claim(&identity, "api", 8080, "tcp").unwrap();
-        assert_ne!(web.host_port, api.host_port);
+        // The allocator scans from FIRST_DYNAMIC_PORT upward and skips
+        // any port already claimed, so the second allocation must land
+        // strictly above the first (not merely "different").
+        assert!(
+            api.host_port > web.host_port,
+            "second allocation {} should be above first {}",
+            api.host_port,
+            web.host_port
+        );
     }
 
     #[test]
@@ -354,10 +362,17 @@ mod tests {
         let db = open_test_db(dir.path());
         let id1 = fixture_identity("feature-a");
         let id2 = fixture_identity("feature-b");
-        db.get_or_claim(&id1, "web", 3000, "tcp").unwrap();
         db.get_or_claim(&id2, "api", 8080, "tcp").unwrap();
+        db.get_or_claim(&id1, "web", 3000, "tcp").unwrap();
         let leases = db.all_leases().unwrap();
         assert_eq!(leases.len(), 2);
+        // ORDER BY repo_id, worktree_name, service_name — fixture_identity
+        // gives both rows the same repo_id, so worktree_name decides:
+        // feature-a comes before feature-b.
+        assert_eq!(leases[0].worktree_name, "feature-a");
+        assert_eq!(leases[0].service_name, "web");
+        assert_eq!(leases[1].worktree_name, "feature-b");
+        assert_eq!(leases[1].service_name, "api");
     }
 
     #[test]

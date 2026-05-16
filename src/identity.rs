@@ -107,6 +107,8 @@ mod tests {
         let h1 = stable_hash("hello");
         let h2 = stable_hash("hello");
         assert_eq!(h1, h2);
+        assert_eq!(h1.len(), 16);
+        assert!(h1.chars().all(|c| c.is_ascii_hexdigit()));
     }
 
     #[test]
@@ -124,6 +126,8 @@ mod tests {
     #[test]
     fn sanitize_compose_name_collapses_runs() {
         assert_eq!(sanitize_compose_name("a--b"), "a-b");
+        assert_eq!(sanitize_compose_name("a---b"), "a-b");
+        assert_eq!(sanitize_compose_name("--a--b--"), "a-b");
     }
 
     #[test]
