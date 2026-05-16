@@ -212,9 +212,19 @@ fn forget_unknown_name_errors() {
     fs::create_dir(&repo).unwrap();
     init_repo(&repo);
 
-    portpool(&repo, home_tmp.path()).arg("init").assert().success();
-    fs::write(repo.join(".ports.yml"), include_str!("fixtures/three-services.yml")).unwrap();
-    portpool(&repo, home_tmp.path()).arg("setup").assert().success();
+    portpool(&repo, home_tmp.path())
+        .arg("init")
+        .assert()
+        .success();
+    fs::write(
+        repo.join(".ports.yml"),
+        include_str!("fixtures/three-services.yml"),
+    )
+    .unwrap();
+    portpool(&repo, home_tmp.path())
+        .arg("setup")
+        .assert()
+        .success();
 
     portpool(&repo, home_tmp.path())
         .args(["forget", "does-not-exist", "--yes"])
