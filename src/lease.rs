@@ -7,8 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::identity::Identity;
 
-pub(crate) const FIRST_DYNAMIC_PORT: u16 = 30_000;
-pub(crate) const LAST_DYNAMIC_PORT: u16 = 59_999;
+const FIRST_DYNAMIC_PORT: u16 = 30_000;
+const LAST_DYNAMIC_PORT: u16 = 59_999;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Lease {
@@ -21,7 +21,7 @@ pub(crate) struct Lease {
 }
 
 pub(crate) struct LeaseDb {
-    pub(crate) conn: Connection,
+    conn: Connection,
 }
 
 impl LeaseDb {
@@ -176,7 +176,7 @@ impl LeaseDb {
         bail!("no available {protocol} ports in {FIRST_DYNAMIC_PORT}-{LAST_DYNAMIC_PORT}")
     }
 
-    pub(crate) fn is_claimed(&self, port: u16, protocol: &str) -> Result<bool> {
+    fn is_claimed(&self, port: u16, protocol: &str) -> Result<bool> {
         let found: Option<i64> = self
             .conn
             .query_row(
