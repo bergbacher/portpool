@@ -126,15 +126,9 @@ Run `cargo test --locked --all-targets --all-features`. The suite has two layers
 
 Both layers are hermetic: each test gets its own `tempfile::tempdir()` and an isolated `$HOME`, so tests share no filesystem state. DB-level hermeticity in `lease.rs` tests is enabled by `LeaseDb::open_at(path)`, which accepts an explicit SQLite path instead of deriving it from `state_dir()`.
 
-## Known Quirks (deferred to M3)
+## Known Quirks
 
-These rough edges exist in the current code and are intentionally not fixed until there is test coverage to guard the behavior change.
-
-| Location | Issue | Deferred to |
-|---|---|---|
-| `app.rs::App::ensure_setup` | Compares lease count against service count, not service names. Renaming a service in `.ports.yml` keeps the stale lease. | M3 |
-| `lease.rs::LeaseDb::open` | `open()` calls `init()` internally; `App::setup` calls `db.init()` again. Idempotent but redundant. | M3 (pure cleanup) |
-| `process.rs::PortOwner.known` | Field is always `true`; the `Some(_) if !known` branch in `cmd_status` is dead code. | M3 (pure cleanup) |
+*All M1-deferred quirks were resolved in M3 (2026-05-17).*
 
 ## Out Of Scope For V1
 

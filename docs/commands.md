@@ -102,6 +102,23 @@ Removes stale leases.
 
 With `--all`, considers all known worktrees.
 
+## `portpool forget [worktree-name]`
+
+Removes all lease records for a specific worktree.
+
+Without an argument, opens an interactive multi-select picker over every worktree in the local lease store.
+
+With a worktree name (the same value `portpool status` prints in the WORKTREE column), removes that worktree's leases non-interactively. If multiple worktrees share the same name (different repos), the command fails and asks you to disambiguate via the interactive picker.
+
+`--yes` skips the confirmation prompt.
+
+Examples:
+
+```bash
+portpool forget                          # pick interactively
+portpool forget feature-cart --yes       # delete one worktree's leases
+```
+
 ## `portpool update`
 
 Self-updates installations that were created by the official installer.
