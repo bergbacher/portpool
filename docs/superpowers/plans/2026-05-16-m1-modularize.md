@@ -58,8 +58,18 @@ if [[ ! -x "$BIN" ]]; then
     exit 1
 fi
 
-REPO_TMP="$(mktemp -d)"
-HOME_TMP="$(mktemp -d)"
+# `pwd -P` resolves symlinks so $WORKTREE_DIR matches what portpool's
+# canonicalize() will produce — otherwise on macOS the canonical form
+# becomes "/private/var/folders/..." and the mask leaves a "/private"
+# prefix in the transcript.
+REPO_TMP="$(cd "$(mktemp -d)" && pwd -P)"
+HOME_TMP="$(cd "$(mktemp -d)" && pwd -P)"
+# Fixed-name subdirectory so worktree_name (basename of repo_root) is
+# deterministic across runs. mktemp -d produces random basenames that
+# would otherwise leak into the worktree-name column and the compose
+# project name slug.
+WORKTREE_DIR="$REPO_TMP/portpool-smoke"
+mkdir "$WORKTREE_DIR"
 trap 'rm -rf "$REPO_TMP" "$HOME_TMP"' EXIT
 
 # Isolated git config so user-level config does not leak in.
@@ -67,7 +77,7 @@ export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_SYSTEM=/dev/null
 export HOME="$HOME_TMP"
 
-cd "$REPO_TMP"
+cd "$WORKTREE_DIR"
 git init -q
 git config user.email smoke@example.invalid
 git config user.name "Smoke Test"
@@ -113,15 +123,23 @@ run_step "status (empty)" "$BIN" status
 run_step "clean (empty)"  "$BIN" clean
 run_step "update --check" "$BIN" update --check
 
-# Mask dynamic values:
+# Mask dynamic values. Order matters: tempdir paths first (they
+# would otherwise get partially eaten by the numeric and hex
+# regexes below), then numeric/hex masks.
+#   - $WORKTREE_DIR -> WORKTREE_DIR
+#   - $REPO_TMP     -> REPO_TMP
+#   - $HOME_TMP     -> HOME_TMP
 #   - 4-5 digit numbers (host ports) -> PORT
 #   - 16-hex lowercase chunks (stable_hash output) -> HASH16
 #   - 8-hex lowercase boundaries (compose project-name hash slice) -> HASH8
 MASKED="$(mktemp)"
 sed -E \
+    -e "s|$WORKTREE_DIR|WORKTREE_DIR|g" \
+    -e "s|$REPO_TMP|REPO_TMP|g" \
+    -e "s|$HOME_TMP|HOME_TMP|g" \
     -e 's/[0-9]{4,5}/PORT/g' \
     -e 's/[0-9a-f]{16}/HASH16/g' \
-    -e 's/-[0-9a-f]{8}\b/-HASH8/g' \
+    -e 's/-[0-9a-f]{8}([^0-9a-f]|$)/-HASH8\1/g' \
     "$TRANSCRIPT" >"$MASKED"
 
 BASELINE="$REPO_ROOT/scripts/smoke.baseline.txt"
