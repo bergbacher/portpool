@@ -1,8 +1,9 @@
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::Parser;
 use std::process::ExitCode;
 
 mod app;
+mod cli;
 mod commands;
 mod compose;
 mod config;
@@ -10,6 +11,8 @@ mod env;
 mod identity;
 mod lease;
 mod process;
+
+use crate::cli::{Cli, Commands};
 
 fn main() -> ExitCode {
     match run() {
@@ -76,69 +79,4 @@ fn run() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
     }
-}
-
-#[derive(Parser, Debug)]
-#[command(name = "portpool")]
-#[command(version)]
-#[command(about = "Stable local dev ports per Git repo and worktree")]
-struct Cli {
-    #[command(subcommand)]
-    command: Commands,
-}
-
-#[derive(Subcommand, Debug)]
-enum Commands {
-    /// Create a .ports.yml config in the current repo.
-    Init,
-    /// Allocate or reuse ports for this worktree and write .portpool.env.
-    Setup,
-    /// Print shell exports for this worktree.
-    Env,
-    /// Run a command with this worktree's port env injected.
-    Run {
-        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
-        command: Vec<String>,
-    },
-    /// Run docker compose with this worktree's project name and env file.
-    Compose {
-        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
-    },
-    /// Show leases, active processes, and conflicts.
-    Status {
-        /// Show leases for all known worktrees.
-        #[arg(long)]
-        all: bool,
-    },
-    /// Show host processes using this worktree's assigned ports.
-    Ps,
-    /// Kill processes using this worktree's assigned ports.
-    Kill {
-        /// Optional service name to kill.
-        service: Option<String>,
-        /// Also stop this worktree's Docker Compose project.
-        #[arg(long)]
-        docker: bool,
-        /// Kill host processes and stop Docker for this worktree.
-        #[arg(long)]
-        all: bool,
-        /// Do not ask for confirmation.
-        #[arg(short, long)]
-        yes: bool,
-    },
-    /// Release this worktree's leases without killing processes.
-    Release,
-    /// Remove stale leases.
-    Clean {
-        /// Clean all worktrees instead of only the current one.
-        #[arg(long)]
-        all: bool,
-    },
-    /// Self-update when installed through the official installer.
-    Update {
-        /// Only check whether an update is available.
-        #[arg(long)]
-        check: bool,
-    },
 }
