@@ -28,13 +28,14 @@ The module graph is strictly layered and acyclic:
 ```
 main / cli
     └─ commands/*
-           └─ app
+           ├─ app
            │     ├─ identity
            │     ├─ config
            │     └─ lease ── identity
            ├─ env ── identity, config, lease
            ├─ compose ── identity, env (ENV_FILE constant only)
-           └─ process
+           ├─ process
+           └─ update ── lease (state_dir only)
 ```
 
 Rules that maintain this shape:
@@ -81,7 +82,7 @@ Durable local state stored in SQLite:
 ~/.local/state/portpool/leases.sqlite
 ```
 
-The lease store is responsible for stable assignments and conflict avoidance. The port allocator scans 30000–59999 from low to high and picks the first free port. `state_dir()` and `now()` are re-exported from this module (two callers each, not enough for a separate paths module).
+The lease store is responsible for stable assignments and conflict avoidance. The port allocator scans 30000–59999 from low to high and picks the first free port. `state_dir()` is `pub(crate)` and is also used by `update.rs` to locate `install.json`; if a third external caller appears, lift it to a dedicated `src/paths.rs` module.
 
 ### Env Writer
 
@@ -123,7 +124,7 @@ One file per subcommand. Each command function loads `App` (or `Identity` for `i
 Run `cargo test --locked --all-targets --all-features`. The suite has two layers:
 
 - **Unit tests** — `#[cfg(test)] mod tests` inline in each source module (41 tests across `identity.rs`, `config.rs`, `env.rs`, `lease.rs`, `app.rs`).
-- **Integration tests** — `tests/lifecycle.rs` (7 tests) exercises the compiled binary via `assert_cmd`, covering init/setup/status/release/clean lifecycle plus `forget` and rename scenarios.
+- **Integration tests** — `tests/lifecycle.rs` (8 tests) exercises the compiled binary via `assert_cmd`, covering init/setup/status/release/clean lifecycle, `forget` and rename scenarios, and the `update --check` GH-API path.
 
 Both layers are hermetic: each test gets its own `tempfile::tempdir()` and an isolated `$HOME`, so tests share no filesystem state. DB-level hermeticity in `lease.rs` tests is enabled by `LeaseDb::open_at(path)`, which accepts an explicit SQLite path instead of deriving it from `state_dir()`.
 

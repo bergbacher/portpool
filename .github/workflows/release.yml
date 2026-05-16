@@ -98,6 +98,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Guard against manual workflow_dispatch on a branch — only proceed
+          # when this workflow was triggered by a v* tag push.
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            echo "Not a tag push (GITHUB_REF=$GITHUB_REF); skipping release creation"
+            exit 0
+          fi
           tag="${GITHUB_REF#refs/tags/}"
           notes=""
           if [ -f CHANGELOG.md ]; then

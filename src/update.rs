@@ -13,6 +13,12 @@ pub(crate) struct InstallMetadata {
     pub(crate) repo: String,
     pub(crate) version: String,
     pub(crate) binary_path: String,
+    /// Timestamp written by whichever side last installed/updated. `install.sh` writes
+    /// strict ISO-8601 (e.g., `2026-05-17T12:34:56Z`); the Rust updater writes Unix
+    /// epoch seconds with a trailing `Z` (e.g., `1747526400Z`). Both forms round-trip
+    /// through serde as a `String`. Treat as opaque unless you need to parse it; if a
+    /// future consumer reads this field, the Rust-side format should be lifted to
+    /// match `install.sh`.
     pub(crate) installed_at: String,
 }
 
@@ -136,7 +142,7 @@ pub(crate) fn check_and_apply(check_only: bool) -> Result<()> {
         repo: meta.repo,
         version: release.tag_name.clone(),
         binary_path: meta.binary_path,
-        installed_at: now_iso8601(),
+        installed_at: now_unix_secs_z(),
     };
     let serialized = serde_json::to_string_pretty(&new_meta)
         .with_context(|| "could not serialize updated install metadata")?;
@@ -203,13 +209,14 @@ fn extract_portpool(tarball: &std::path::Path, into: &std::path::Path) -> Result
     bail!("portpool binary not found in tarball")
 }
 
-fn now_iso8601() -> String {
+/// Returns Unix epoch seconds with a trailing `Z`. NOT ISO-8601 — see the
+/// `InstallMetadata::installed_at` doc comment. Lift to true ISO-8601
+/// (e.g., port Howard Hinnant's date algorithm) when a consumer needs to
+/// parse this field.
+fn now_unix_secs_z() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs() as i64;
-    // We don't pull chrono; format as Unix seconds with a Z suffix as a poor-man's UTC marker.
-    // install.sh writes proper ISO-8601 via `date -u`; for the Rust-side rewrite we accept a
-    // less precise format for now. install.json round-trips fine either way.
     format!("{}Z", now)
 }
