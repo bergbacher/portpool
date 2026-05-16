@@ -11,6 +11,7 @@ mod env;
 mod identity;
 mod lease;
 mod process;
+mod update;
 
 use crate::cli::{Cli, Commands};
 
