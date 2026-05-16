@@ -71,7 +71,7 @@ Target platforms for v1: **macOS + Linux** (x86_64 and arm64). Windows continues
 
 ## M4 — Distribution and self-update
 
-**Status:** planned
+**Status:** shipped 2026-05-17
 
 **Goal:** close the installer TODO with a GitHub-only release pipeline and a working `portpool update`.
 

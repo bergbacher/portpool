@@ -121,6 +121,14 @@ portpool forget feature-cart --yes       # delete one worktree's leases
 
 ## `portpool update`
 
-Self-updates installations that were created by the official installer.
+Self-updates installations that were created by the official installer (`install.sh`).
 
-For package-manager installs, this command should explain the correct update path instead of replacing the binary directly.
+With no flags, checks for a newer release and, if one exists, downloads it, verifies its SHA256 checksum, and atomically replaces the running binary via `fs::rename`. Refuses to proceed if the checksum does not match — the error message includes both the expected and actual hashes.
+
+With `--check`, reports whether an update is available without downloading or replacing anything. Exits 0 in both the "up to date" and "update available" cases (v1); machine-readable status via `--json` or a distinct exit code is deferred until a real consumer asks for it.
+
+**Prerequisites for self-update:** the binary must have been installed by `install.sh`, which writes `~/.local/state/portpool/install.json`. When that file is absent, the command prints a "no installer metadata" message and exits 0 without error. When `managed: false` is set in the metadata (e.g., a Homebrew install), the command instructs the user to update through their package manager instead.
+
+**macOS Gatekeeper (v1 caveat):** the downloaded binary is not yet code-signed. After `portpool update`, macOS may quarantine the replacement binary on first run. See the README for the `xattr` workaround. Code signing is planned for v2.
+
+**Windows:** Windows is built in CI but does not ship an installer. Use `cargo install --path .` from a checkout to build locally. `portpool update` is not supported on Windows in v1.
