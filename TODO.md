@@ -1,0 +1,2 @@
+- [ ] need to be able to list and then select repo+worktree entries to delete
+- [ ] installer using no custom domain but gihub only
