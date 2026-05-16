@@ -1,1 +1,0 @@
-- [ ] installer using no custom domain but gihub only

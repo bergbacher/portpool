@@ -20,10 +20,26 @@ See [concept.md](concept.md) for the product concept and v1 scope.
 
 ## Install
 
-Planned stable install:
+```bash
+curl -fsSL https://raw.githubusercontent.com/rubens-b/portpool/main/install.sh | sh
+```
+
+### macOS quarantine
+
+macOS may quarantine the downloaded binary on first run with a "developer cannot be verified" prompt. Clear it once:
 
 ```bash
-curl -fsSL https://portpool.dev/install | bash
+xattr -d com.apple.quarantine ~/.local/bin/portpool
+```
+
+The binary is not yet code-signed; signing is planned for v2.
+
+### Windows
+
+Windows is built in CI but does not ship an installer. From a checkout:
+
+```powershell
+cargo install --path .
 ```
 
 Until release artifacts and the installer are available, build from source:

@@ -253,3 +253,39 @@ fn kill_yes_with_no_targets_exits_clean() {
         .assert()
         .success();
 }
+
+#[test]
+fn update_check_with_metadata_pointing_at_nonexistent_repo_errors() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    // Write a fake install.json under the isolated $HOME.
+    let state_dir = home_tmp
+        .path()
+        .join(".local")
+        .join("state")
+        .join("portpool");
+    fs::create_dir_all(&state_dir).unwrap();
+    let install_json = state_dir.join("install.json");
+    fs::write(
+        &install_json,
+        r#"{
+            "schema_version": 1,
+            "managed": true,
+            "installer": "github-script",
+            "repo": "definitely-not-a-real-owner/definitely-not-a-real-repo-12345",
+            "version": "v0.0.0",
+            "binary_path": "/tmp/portpool",
+            "installed_at": "2026-05-17T00:00:00Z"
+        }"#,
+    )
+    .unwrap();
+
+    portpool(&repo, home_tmp.path())
+        .args(["update", "--check"])
+        .assert()
+        .failure();
+}

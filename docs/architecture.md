@@ -16,6 +16,7 @@ The binary crate is split into focused modules. All cross-module items use `pub(
 | `src/lease.rs` | Lease Store | SQLite-backed port allocation and lease lifecycle; `state_dir()` |
 | `src/env.rs` | Env Writer | `.portpool.env` rendering and gitignore wiring; pure functions of (identity, config, leases) |
 | `src/process.rs` | Process Inspector | `lsof`-based process inspection and kill; platform-specific isolation |
+| `src/update.rs` | Self-update against GitHub Releases | `InstallMetadata`, `check_and_apply` |
 | `src/compose.rs` | Compose Runner | `docker compose` wrapper; takes `(&Identity, &[String])`, assumes env file already on disk |
 | `src/commands/mod.rs` | Command Layer | Shared helpers (`confirm`, `truncate`) and submodule declarations |
 | `src/commands/{init,setup,env,run,compose,status,ps,kill,release,clean,update}.rs` | Command Layer | One file per subcommand; owns user interaction and printed output |
