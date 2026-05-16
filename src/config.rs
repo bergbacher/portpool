@@ -59,3 +59,122 @@ fn validate_service_name(name: &str) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use tempfile::tempdir;
+
+    fn write_config(dir: &std::path::Path, content: &str) {
+        fs::write(dir.join(CONFIG_FILE), content).unwrap();
+    }
+
+    #[test]
+    fn loads_valid_config() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\n",
+        );
+        let config = PortConfig::load(dir.path()).unwrap();
+        assert_eq!(config.services.len(), 1);
+        let svc = &config.services["web"];
+        assert_eq!(svc.target, 3000);
+        assert_eq!(svc.env, "PORT");
+    }
+
+    #[test]
+    fn rejects_empty_services_map() {
+        let dir = tempdir().unwrap();
+        write_config(dir.path(), "services: {}\n");
+        let result = PortConfig::load(dir.path());
+        assert!(result.is_err());
+        let msg = result.unwrap_err().to_string();
+        assert!(msg.contains("at least one service"), "unexpected: {msg}");
+    }
+
+    #[test]
+    fn rejects_missing_required_field() {
+        let dir = tempdir().unwrap();
+        // Missing `env` field — serde_yaml should fail to parse
+        write_config(dir.path(), "services:\n  web:\n    target: 3000\n");
+        let result = PortConfig::load(dir.path());
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn rejects_empty_env_name() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: ''\n",
+        );
+        let result = PortConfig::load(dir.path());
+        assert!(result.is_err());
+        let msg = result.unwrap_err().to_string();
+        assert!(msg.contains("empty env name"), "unexpected: {msg}");
+    }
+
+    #[test]
+    fn rejects_zero_target_port() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 0\n    env: PORT\n",
+        );
+        let result = PortConfig::load(dir.path());
+        assert!(result.is_err());
+        let msg = result.unwrap_err().to_string();
+        assert!(
+            msg.contains("target port must be greater than zero"),
+            "unexpected: {msg}"
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_service_name() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  'bad name!':\n    target: 3000\n    env: PORT\n",
+        );
+        let result = PortConfig::load(dir.path());
+        assert!(result.is_err());
+        let msg = result.unwrap_err().to_string();
+        assert!(msg.contains("may only contain"), "unexpected: {msg}");
+    }
+
+    #[test]
+    fn accepts_underscores_and_dashes_in_service_name() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  my-service_1:\n    target: 8080\n    env: API_PORT\n",
+        );
+        let config = PortConfig::load(dir.path()).unwrap();
+        assert!(config.services.contains_key("my-service_1"));
+    }
+
+    #[test]
+    fn default_protocol_is_tcp() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\n",
+        );
+        let config = PortConfig::load(dir.path()).unwrap();
+        assert_eq!(config.services["web"].protocol(), "tcp");
+    }
+
+    #[test]
+    fn custom_protocol_preserved() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  dns:\n    target: 53\n    env: DNS_PORT\n    protocol: udp\n",
+        );
+        let config = PortConfig::load(dir.path()).unwrap();
+        assert_eq!(config.services["dns"].protocol(), "udp");
+    }
+}
