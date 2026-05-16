@@ -1,25 +1,15 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use std::fs;
-use std::io::{self, Write};
-use std::path::Path;
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 
 mod app;
+mod commands;
 mod compose;
 mod config;
 mod env;
 mod identity;
 mod lease;
 mod process;
-
-use crate::app::App;
-use crate::compose::run_compose;
-use crate::config::CONFIG_FILE;
-use crate::env::ENV_FILE;
-use crate::identity::Identity;
-use crate::lease::{Lease, state_dir};
-use crate::process::{kill_pid, port_owner};
 
 fn main() -> ExitCode {
     match run() {
@@ -37,53 +27,31 @@ fn run() -> Result<ExitCode> {
 
     match cli.command {
         Commands::Init => {
-            cmd_init(&cwd)?;
+            commands::init::cmd_init(&cwd)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Setup => {
-            let app = App::load(&cwd)?;
-            let leases = app.setup()?;
-            print_setup(&app, &leases);
+            commands::setup::cmd_setup(&cwd)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Env => {
-            let app = App::load(&cwd)?;
-            let leases = app.ensure_setup()?;
-            for (key, value) in env::env_pairs(&app.config, &app.identity, &leases) {
-                println!("export {}={}", key, env::shell_quote(&value));
-            }
+            commands::env::cmd_env(&cwd)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Run { command } => {
-            if command.is_empty() {
-                bail!("missing command after --");
-            }
-            let app = App::load(&cwd)?;
-            let leases = app.ensure_setup()?;
-            let code = run_with_env(
-                &command,
-                &env::env_pairs(&app.config, &app.identity, &leases),
-            )?;
+            let code = commands::run::cmd_run(&cwd, &command)?;
             Ok(ExitCode::from(code as u8))
         }
         Commands::Compose { args } => {
-            if args.is_empty() {
-                bail!("missing docker compose command");
-            }
-            let app = App::load(&cwd)?;
-            let _leases = app.ensure_setup()?;
-            let code = run_compose(&app.identity, &args)?;
+            let code = commands::compose::cmd_compose(&cwd, &args)?;
             Ok(ExitCode::from(code as u8))
         }
         Commands::Status { all } => {
-            let app = App::load(&cwd)?;
-            cmd_status(&app, all)?;
+            commands::status::cmd_status(&cwd, all)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Ps => {
-            let app = App::load(&cwd)?;
-            let leases = app.db.leases_for_worktree(&app.identity.worktree_id)?;
-            print_processes(&leases)?;
+            commands::ps::cmd_ps(&cwd)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Kill {
@@ -92,27 +60,19 @@ fn run() -> Result<ExitCode> {
             all,
             yes,
         } => {
-            let app = App::load(&cwd)?;
-            cmd_kill(&app, service.as_deref(), docker || all, yes)?;
+            commands::kill::cmd_kill(&cwd, service.as_deref(), docker || all, yes)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Release => {
-            let app = App::load(&cwd)?;
-            let released = app.db.release_worktree(&app.identity.worktree_id)?;
-            println!(
-                "Released {released} lease(s) for {}",
-                app.identity.worktree_name
-            );
+            commands::release::cmd_release(&cwd)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Clean { all } => {
-            let app = App::load(&cwd)?;
-            let removed = cmd_clean(&app, all)?;
-            println!("Removed {removed} stale lease(s)");
+            commands::clean::cmd_clean(&cwd, all)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Update { check } => {
-            cmd_update(check)?;
+            commands::update::cmd_update(check)?;
             Ok(ExitCode::SUCCESS)
         }
     }
@@ -181,244 +141,4 @@ enum Commands {
         #[arg(long)]
         check: bool,
     },
-}
-
-fn cmd_init(cwd: &Path) -> Result<()> {
-    let identity = Identity::detect(cwd)?;
-    let path = identity.repo_root.join(CONFIG_FILE);
-    if path.exists() {
-        bail!("{} already exists", path.display());
-    }
-    let sample = r#"services:
-  web:
-    target: 3000
-    env: PORT
-
-  api:
-    target: 8080
-    env: API_PORT
-"#;
-    fs::write(&path, sample).with_context(|| format!("failed to write {}", path.display()))?;
-    env::ensure_gitignore(&identity.repo_root)?;
-    println!("Created {}", path.display());
-    Ok(())
-}
-
-fn cmd_status(app: &App, all: bool) -> Result<()> {
-    let leases = if all {
-        app.db.all_leases()?
-    } else {
-        app.db.leases_for_worktree(&app.identity.worktree_id)?
-    };
-
-    if leases.is_empty() {
-        println!("No leases found");
-        return Ok(());
-    }
-
-    println!(
-        "{:<18} {:<18} {:<8} {:<9} {:<8} OWNER",
-        "WORKTREE", "SERVICE", "HOST", "TARGET", "STATUS"
-    );
-    for lease in leases {
-        let owner = port_owner(lease.host_port, &lease.protocol)?;
-        let status = match &owner {
-            Some(owner) if owner.known => "active",
-            Some(_) => "occupied",
-            None => "free",
-        };
-        println!(
-            "{:<18} {:<18} {:<8} {:<9} {:<8} {}",
-            truncate(&lease.worktree_name, 18),
-            truncate(&lease.service_name, 18),
-            lease.host_port,
-            lease.target_port,
-            status,
-            owner
-                .map(|owner| owner.display())
-                .unwrap_or_else(|| "-".to_string())
-        );
-    }
-    Ok(())
-}
-
-fn print_setup(app: &App, leases: &[Lease]) {
-    println!(
-        "Portpool setup complete for {} / {}",
-        app.identity.repo_name, app.identity.worktree_name
-    );
-    println!();
-    println!("{:<18} {:<12} {:<8} TARGET", "SERVICE", "ENV", "HOST");
-    for lease in leases {
-        let env = app
-            .config
-            .services
-            .get(&lease.service_name)
-            .map(|service| service.env.as_str())
-            .unwrap_or("-");
-        println!(
-            "{:<18} {:<12} {:<8} {}",
-            lease.service_name, env, lease.host_port, lease.target_port
-        );
-    }
-    println!();
-    println!("Docker project:");
-    println!("{}", app.identity.compose_project_name);
-    println!();
-    println!("Generated:");
-    println!("{ENV_FILE}");
-}
-
-fn print_processes(leases: &[Lease]) -> Result<()> {
-    if leases.is_empty() {
-        println!("No leases found");
-        return Ok(());
-    }
-    println!("{:<18} {:<8} OWNER", "SERVICE", "PORT");
-    for lease in leases {
-        let owner = port_owner(lease.host_port, &lease.protocol)?;
-        println!(
-            "{:<18} {:<8} {}",
-            truncate(&lease.service_name, 18),
-            lease.host_port,
-            owner
-                .map(|owner| owner.display())
-                .unwrap_or_else(|| "-".to_string())
-        );
-    }
-    Ok(())
-}
-
-fn cmd_kill(app: &App, service: Option<&str>, docker: bool, yes: bool) -> Result<()> {
-    let leases = app.db.leases_for_worktree(&app.identity.worktree_id)?;
-    let leases: Vec<Lease> = leases
-        .into_iter()
-        .filter(|lease| {
-            service
-                .map(|name| name == lease.service_name)
-                .unwrap_or(true)
-        })
-        .collect();
-
-    if leases.is_empty() && !docker {
-        println!("Nothing to kill");
-        return Ok(());
-    }
-
-    let mut owners = Vec::new();
-    for lease in &leases {
-        if let Some(owner) = port_owner(lease.host_port, &lease.protocol)? {
-            owners.push((lease.clone(), owner));
-        }
-    }
-
-    if owners.is_empty() && !docker {
-        println!("No active host processes found");
-        return Ok(());
-    }
-
-    if !yes {
-        println!("About to stop:");
-        for (lease, owner) in &owners {
-            println!(
-                "  {:<18} localhost:{:<6} {}",
-                lease.service_name,
-                lease.host_port,
-                owner.display()
-            );
-        }
-        if docker {
-            println!(
-                "  docker compose project {}",
-                app.identity.compose_project_name
-            );
-        }
-        if !confirm("Continue? [y/N] ")? {
-            println!("Aborted");
-            return Ok(());
-        }
-    }
-
-    for (_, owner) in owners {
-        kill_pid(owner.pid)?;
-    }
-    if docker {
-        let args = vec!["down".to_string()];
-        let leases = app.db.leases_for_worktree(&app.identity.worktree_id)?;
-        env::write_env_file(&app.identity, &app.config, &leases)?;
-        let code = run_compose(&app.identity, &args)?;
-        if code != 0 {
-            bail!("docker compose down exited with status {code}");
-        }
-    }
-    Ok(())
-}
-
-fn cmd_clean(app: &App, all: bool) -> Result<usize> {
-    let leases = if all {
-        app.db.all_leases()?
-    } else {
-        app.db.leases_for_worktree(&app.identity.worktree_id)?
-    };
-    let mut removed = 0;
-    for lease in leases {
-        if port_owner(lease.host_port, &lease.protocol)?.is_none() {
-            removed += app.db.delete_lease(&lease)?;
-        }
-    }
-    Ok(removed)
-}
-
-fn cmd_update(check: bool) -> Result<()> {
-    let metadata = state_dir()?.join("install.json");
-    if !metadata.exists() {
-        println!(
-            "No Portpool installer metadata found at {}",
-            metadata.display()
-        );
-        println!(
-            "This build cannot self-update yet. Reinstall from the release installer when available."
-        );
-        return Ok(());
-    }
-    if check {
-        println!("Update checks are not wired to a release endpoint in this development build.");
-    } else {
-        println!("Self-update is not wired to a release endpoint in this development build.");
-    }
-    Ok(())
-}
-
-fn run_with_env(command: &[String], env: &[(String, String)]) -> Result<i32> {
-    let mut child = Command::new(&command[0]);
-    child.args(&command[1..]);
-    for (key, value) in env {
-        child.env(key, value);
-    }
-    let status = child
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .status()
-        .with_context(|| format!("failed to run {}", command[0]))?;
-    Ok(status.code().unwrap_or(1))
-}
-
-fn truncate(value: &str, max: usize) -> String {
-    if value.chars().count() <= max {
-        value.to_string()
-    } else if max <= 1 {
-        value.chars().take(max).collect()
-    } else {
-        let prefix: String = value.chars().take(max - 1).collect();
-        format!("{prefix}…")
-    }
-}
-
-fn confirm(prompt: &str) -> Result<bool> {
-    print!("{prompt}");
-    io::stdout().flush()?;
-    let mut input = String::new();
-    io::stdin().read_line(&mut input)?;
-    Ok(matches!(input.trim(), "y" | "Y" | "yes" | "YES"))
 }
