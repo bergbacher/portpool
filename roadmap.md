@@ -10,7 +10,7 @@ Target platforms for v1: **macOS + Linux** (x86_64 and arm64). Windows continues
 
 ## M1 — Modularize codebase
 
-**Status:** planned
+**Status:** shipped 2026-05-16
 
 **Goal:** split `src/main.rs` (currently ~950 lines) into modules matching [`docs/architecture.md`](docs/architecture.md). Pure refactor, no behavior change.
 
