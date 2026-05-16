@@ -90,7 +90,7 @@ Target platforms for v1: **macOS + Linux** (x86_64 and arm64). Windows continues
 
 ## M5 — Release v1.0.0
 
-**Status:** planned
+**Status:** prepared 2026-05-17 — awaiting user approval to tag and push
 
 **Goal:** tag and publish v1.0.0.
 

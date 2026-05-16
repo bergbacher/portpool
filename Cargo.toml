@@ -1,8 +1,12 @@
 [package]
 name = "portpool"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
+description = "Stable local development ports per Git repository and worktree."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rubens-b/portpool"
+readme = "README.md"
 
 [dependencies]
 anyhow = "1"

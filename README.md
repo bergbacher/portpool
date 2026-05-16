@@ -6,17 +6,17 @@ It is designed for developers who run multiple worktrees, dev servers, and Docke
 
 ## Status
 
-This repository is in early v1 development.
+**v1.0.0** — stable. See [CHANGELOG.md](CHANGELOG.md) for what's in this release and [concept.md](concept.md) for the product concept.
 
-The current target is a small, solid CLI:
+What v1 ships:
 
-- stable port leases per repo/worktree/service
-- generated `.portpool.env`
+- Stable port leases per repo/worktree/service in a local SQLite store
+- Generated `.portpool.env` (gitignored automatically)
 - Docker Compose isolation via `COMPOSE_PROJECT_NAME`
-- commands for setup, status, process inspection, teardown, and release
-- native binary distribution with a future self-update command
+- Commands for setup, status, process inspection, teardown, release, and interactive worktree forget
+- Native binary distribution (macOS + Linux, x86_64 + aarch64) with GitHub-Releases-based self-update
 
-See [concept.md](concept.md) for the product concept and v1 scope.
+Out of v1 (deferred): background daemon, automatic proxying, deep Docker API integration, full TUI monitor, multi-machine coordination, code signing, Windows installer.
 
 ## Install
 
@@ -42,10 +42,10 @@ Windows is built in CI but does not ship an installer. From a checkout:
 cargo install --path .
 ```
 
-Until release artifacts and the installer are available, build from source:
+### Build from source
 
 ```bash
-git clone https://github.com/<owner>/portpool.git
+git clone https://github.com/rubens-b/portpool.git
 cd portpool
 cargo install --path .
 ```
@@ -104,7 +104,7 @@ portpool kill --all
 portpool release
 ```
 
-## Planned Commands
+## Commands
 
 ```bash
 portpool init
@@ -112,15 +112,16 @@ portpool setup
 portpool env
 portpool run -- <command>
 portpool compose <up|down|ps|logs|restart>
-portpool status
+portpool status [--all]
 portpool ps
 portpool kill [service] [--docker] [--all] [--yes]
 portpool release
-portpool clean
-portpool update
+portpool clean [--all]
+portpool forget [worktree-name] [--yes]
+portpool update [--check]
 ```
 
-More detail is in [docs/commands.md](docs/commands.md).
+Full per-command reference: [docs/commands.md](docs/commands.md).
 
 ## Development
 
