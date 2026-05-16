@@ -53,7 +53,7 @@ Target platforms for v1: **macOS + Linux** (x86_64 and arm64). Windows continues
 
 ## M3 — Command polish
 
-**Status:** planned
+**Status:** shipped 2026-05-17
 
 **Goal:** close the interactive list-and-delete TODO and sharpen rough edges before distribution.
 
