@@ -121,8 +121,8 @@ One file per subcommand. Each command function loads `App` (or `Identity` for `i
 
 Run `cargo test --locked --all-targets --all-features`. The suite has two layers:
 
-- **Unit tests** — `#[cfg(test)] mod tests` inline in each source module (39 tests across `identity.rs`, `config.rs`, `env.rs`, `lease.rs`).
-- **Integration tests** — `tests/lifecycle.rs` (3 tests) exercises the compiled binary via `assert_cmd`, covering the full `init → setup → status → release → clean` lifecycle.
+- **Unit tests** — `#[cfg(test)] mod tests` inline in each source module (41 tests across `identity.rs`, `config.rs`, `env.rs`, `lease.rs`, `app.rs`).
+- **Integration tests** — `tests/lifecycle.rs` (7 tests) exercises the compiled binary via `assert_cmd`, covering init/setup/status/release/clean lifecycle plus `forget` and rename scenarios.
 
 Both layers are hermetic: each test gets its own `tempfile::tempdir()` and an isolated `$HOME`, so tests share no filesystem state. DB-level hermeticity in `lease.rs` tests is enabled by `LeaseDb::open_at(path)`, which accepts an explicit SQLite path instead of deriving it from `state_dir()`.
 

@@ -88,8 +88,9 @@ fn group_by_worktree(leases: &[Lease]) -> Vec<WorktreeGroup> {
             .or_insert_with(|| WorktreeGroup {
                 worktree_id: lease.worktree_id.clone(),
                 worktree_name: lease.worktree_name.clone(),
+                // TODO: populate from Lease.repo_id once LeaseDb exposes it on the row.
                 // Lease doesn't carry repo_id by current schema; fall back to worktree_id
-                // prefix. (LeaseDb stores repo_id but doesn't expose it on Lease today.)
+                // (full path) so the picker label still disambiguates same-named worktrees.
                 repo_id: lease.worktree_id.clone(),
                 lease_count: 1,
             });
