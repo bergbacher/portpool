@@ -115,7 +115,7 @@ artifact_url="https://github.com/${PORTPOOL_REPO}/releases/download/${tag}/portp
 checksum_url="${artifact_url}.sha256"
 ```
 
-The script does NOT depend on `jq`. The `sed` extraction is robust enough for the well-known GitHub API response shape.
+The script does NOT depend on `jq`. The `sed` extraction works because GitHub's `/releases/latest` response puts the top-level `tag_name` first in the JSON body — `head -1` is **load-bearing correctness**, not a stylistic choice. If a future maintainer rewrites this without `head -1`, the extraction may match `tag_name` fields inside nested `assets[]` or `author{}` objects. Keep the `head -1` and this comment together.
 
 ### Download + verify + install
 
@@ -152,6 +152,7 @@ After successful install, write `~/.local/state/portpool/install.json`:
 mkdir -p "$HOME/.local/state/portpool"
 cat > "$HOME/.local/state/portpool/install.json" <<EOF
 {
+  "schema_version": 1,
   "managed": true,
   "installer": "github-script",
   "repo": "${PORTPOOL_REPO}",
@@ -180,6 +181,44 @@ Run 'portpool init' inside a Git repo to get started.
 ```rust
 pub(crate) fn check_and_apply(check_only: bool) -> Result<()>;
 ```
+
+### Typed schemas (mandatory — NOT `serde_json::Value` indexing)
+
+`src/update.rs` defines two typed structs that serve as the single source of truth for both JSON shapes the module touches:
+
+```rust
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct InstallMetadata {
+    /// Schema version (currently 1). Bump when fields change.
+    #[serde(default = "default_schema_version")]
+    pub(crate) schema_version: u32,
+    /// True when this install was produced by the GH installer script.
+    pub(crate) managed: bool,
+    /// Installer identifier ("github-script" today; reserved for future tap/cargo entries).
+    pub(crate) installer: String,
+    /// "owner/repo" — used to query the GH Releases API.
+    pub(crate) repo: String,
+    /// Currently installed release tag (e.g., "v1.0.0").
+    pub(crate) version: String,
+    /// Absolute path to the binary on disk.
+    pub(crate) binary_path: String,
+    /// ISO-8601 UTC timestamp.
+    pub(crate) installed_at: String,
+}
+
+fn default_schema_version() -> u32 { 1 }
+
+#[derive(Debug, Deserialize)]
+struct GitHubRelease {
+    tag_name: String,
+    // `assets` and `body` intentionally omitted — we know asset URLs by convention,
+    // and release notes aren't consumed by self-update.
+}
+```
+
+`InstallMetadata` carries a `schema_version: u32` field so v2 can detect and reject (or migrate) older shapes without ambiguity. `install.sh` writes `"schema_version": 1` explicitly; older receipts written by pre-v1 scripts would be missing the field and default to `1` via `serde`'s `default` attribute.
+
+`GitHubRelease` is the bare-minimum typed deserialization of the `/releases/latest` API response. Unknown fields are silently ignored (default serde behavior). This forces compile-time field-name correctness.
 
 ### Algorithm
 
@@ -218,6 +257,12 @@ Five new deps. All are small, well-maintained, and pin-stable.
 ### `portpool update --check`
 
 Same algorithm, stops after step 5. No side effects.
+
+**Exit codes — note for future scripting:** `update --check` always exits 0 in v1 (whether up-to-date or update-available). A future enhancement could expose machine-readable status via a `--json` flag or a distinct exit code; deferred until a real consumer asks for it.
+
+### Concurrency posture
+
+Two simultaneous `portpool update` invocations are not guarded against in v1. The atomic `fs::rename` makes the binary-replace race-free, but the `install.json` rewrite is not file-locked, so two concurrent successful updates could produce a metadata file that reflects whichever writer finished last. This is an acceptable v1 tradeoff (no realistic user runs two updates in parallel); v2 may add an exclusive file lock on `install.json`.
 
 ## README updates
 
