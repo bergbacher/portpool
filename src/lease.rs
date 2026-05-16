@@ -2,7 +2,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::fs;
 use std::net::{TcpListener, UdpSocket};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::identity::Identity;
@@ -26,11 +26,17 @@ pub(crate) struct LeaseDb {
 
 impl LeaseDb {
     pub(crate) fn open() -> Result<Self> {
-        let dir = state_dir()?;
-        fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
-        let path = dir.join("leases.sqlite");
-        let conn = Connection::open(&path)
-            .with_context(|| format!("failed to open {}", path.display()))?;
+        let path = state_dir()?.join("leases.sqlite");
+        Self::open_at(&path)
+    }
+
+    pub(crate) fn open_at(path: &Path) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("failed to create {}", parent.display()))?;
+        }
+        let conn =
+            Connection::open(path).with_context(|| format!("failed to open {}", path.display()))?;
         let db = Self { conn };
         db.init()?;
         Ok(db)
