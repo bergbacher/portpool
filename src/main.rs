@@ -5,12 +5,14 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
+mod compose;
 mod config;
 mod env;
 mod identity;
 mod lease;
 mod process;
 
+use crate::compose::run_compose;
 use crate::config::{CONFIG_FILE, PortConfig};
 use crate::env::ENV_FILE;
 use crate::identity::Identity;
@@ -67,8 +69,8 @@ fn run() -> Result<ExitCode> {
                 bail!("missing docker compose command");
             }
             let app = App::load(&cwd)?;
-            let leases = app.ensure_setup()?;
-            let code = run_compose(&app, &leases, &args)?;
+            let _leases = app.ensure_setup()?;
+            let code = run_compose(&app.identity, &args)?;
             Ok(ExitCode::from(code as u8))
         }
         Commands::Status { all } => {
@@ -387,7 +389,7 @@ fn cmd_kill(app: &App, service: Option<&str>, docker: bool, yes: bool) -> Result
         let args = vec!["down".to_string()];
         let leases = app.db.leases_for_worktree(&app.identity.worktree_id)?;
         env::write_env_file(&app.identity, &app.config, &leases)?;
-        let code = run_compose(app, &leases, &args)?;
+        let code = run_compose(&app.identity, &args)?;
         if code != 0 {
             bail!("docker compose down exited with status {code}");
         }
@@ -442,25 +444,6 @@ fn run_with_env(command: &[String], env: &[(String, String)]) -> Result<i32> {
         .stderr(Stdio::inherit())
         .status()
         .with_context(|| format!("failed to run {}", command[0]))?;
-    Ok(status.code().unwrap_or(1))
-}
-
-fn run_compose(app: &App, leases: &[Lease], args: &[String]) -> Result<i32> {
-    env::write_env_file(&app.identity, &app.config, leases)?;
-    let env_file = app.identity.repo_root.join(ENV_FILE);
-    let mut command = Command::new("docker");
-    command
-        .arg("compose")
-        .arg("--project-name")
-        .arg(&app.identity.compose_project_name)
-        .arg("--env-file")
-        .arg(env_file)
-        .args(args)
-        .current_dir(&app.identity.repo_root)
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit());
-    let status = command.status().context("failed to run docker compose")?;
     Ok(status.code().unwrap_or(1))
 }
 
