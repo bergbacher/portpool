@@ -31,7 +31,7 @@ Target platforms for v1: **macOS + Linux** (x86_64 and arm64). Windows continues
 
 ## M2 — Test foundation
 
-**Status:** planned
+**Status:** shipped 2026-05-17
 
 **Goal:** cover the refactored modules with unit and targeted integration tests so future milestones can refactor safely.
 
