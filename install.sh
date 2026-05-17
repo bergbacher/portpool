@@ -5,13 +5,13 @@
 # ~/.local/state/portpool/install.json.
 #
 # Usage:
-#     curl -fsSL https://raw.githubusercontent.com/rubens-b/portpool/main/install.sh | sh
+#     curl -fsSL https://raw.githubusercontent.com/bergbacher/portpool/main/install.sh | sh
 # Or with a fork:
 #     PORTPOOL_REPO=other-owner/portpool curl ... | sh
 
 set -eu
 
-PORTPOOL_REPO="${PORTPOOL_REPO:-rubens-b/portpool}"
+PORTPOOL_REPO="${PORTPOOL_REPO:-bergbacher/portpool}"
 
 os="$(uname -s)"
 arch="$(uname -m)"

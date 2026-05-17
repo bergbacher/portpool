@@ -60,5 +60,5 @@ The following are deferred to a future release (see [concept.md](concept.md) "Ou
 - Code signing / notarization (macOS Gatekeeper requires a one-time `xattr -d com.apple.quarantine` on first run)
 - "Orphan" port detection in `portpool status` (listeners on dynamic-range ports that have no lease)
 
-[Unreleased]: https://github.com/rubens-b/portpool/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/rubens-b/portpool/releases/tag/v1.0.0
+[Unreleased]: https://github.com/bergbacher/portpool/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/bergbacher/portpool/releases/tag/v1.0.0

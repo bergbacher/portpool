@@ -21,7 +21,7 @@ Out of v1 (deferred): background daemon, automatic proxying, deep Docker API int
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/rubens-b/portpool/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/bergbacher/portpool/main/install.sh | sh
 ```
 
 ### macOS quarantine
@@ -45,7 +45,7 @@ cargo install --path .
 ### Build from source
 
 ```bash
-git clone https://github.com/rubens-b/portpool.git
+git clone https://github.com/bergbacher/portpool.git
 cd portpool
 cargo install --path .
 ```
