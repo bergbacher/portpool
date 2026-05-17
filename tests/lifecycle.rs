@@ -289,3 +289,141 @@ fn update_check_with_metadata_pointing_at_nonexistent_repo_errors() {
         .assert()
         .failure();
 }
+
+#[test]
+fn uninstall_yes_with_no_metadata_removes_only_state_dir() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    // Seed a state dir (no install.json — simulating an unmanaged install).
+    fs::write(
+        repo.join(".ports.yml"),
+        include_str!("fixtures/three-services.yml"),
+    )
+    .unwrap();
+    portpool(&repo, home_tmp.path())
+        .arg("setup")
+        .assert()
+        .success();
+    let state_dir = home_tmp
+        .path()
+        .join(".local")
+        .join("state")
+        .join("portpool");
+    assert!(state_dir.exists());
+
+    portpool(&repo, home_tmp.path())
+        .args(["uninstall", "--yes"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Removed"));
+    assert!(!state_dir.exists(), "state dir should be gone");
+}
+
+#[test]
+fn uninstall_yes_with_managed_metadata_removes_binary_too() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    // Pretend a managed install put the binary in a known place under $HOME.
+    let fake_bin_dir = home_tmp.path().join(".local").join("bin");
+    fs::create_dir_all(&fake_bin_dir).unwrap();
+    let fake_bin = fake_bin_dir.join("portpool");
+    fs::write(
+        &fake_bin,
+        b"#!/bin/sh
+echo fake
+",
+    )
+    .unwrap();
+    assert!(fake_bin.exists());
+
+    let state_dir = home_tmp
+        .path()
+        .join(".local")
+        .join("state")
+        .join("portpool");
+    fs::create_dir_all(&state_dir).unwrap();
+    let install_json = state_dir.join("install.json");
+    let metadata = format!(
+        r#"{{
+            "schema_version": 1,
+            "managed": true,
+            "installer": "github-script",
+            "repo": "bergbacher/portpool",
+            "version": "v1.0.0",
+            "binary_path": "{}",
+            "installed_at": "2026-05-17T00:00:00Z"
+        }}"#,
+        fake_bin.display()
+    );
+    fs::write(&install_json, metadata).unwrap();
+
+    portpool(&repo, home_tmp.path())
+        .args(["uninstall", "--yes"])
+        .assert()
+        .success();
+    assert!(!fake_bin.exists(), "fake binary should be removed");
+    assert!(!state_dir.exists(), "state dir should be gone");
+}
+
+#[test]
+fn uninstall_yes_unmanaged_leaves_binary_alone() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    let fake_bin_dir = home_tmp.path().join(".local").join("bin");
+    fs::create_dir_all(&fake_bin_dir).unwrap();
+    let fake_bin = fake_bin_dir.join("portpool");
+    fs::write(
+        &fake_bin,
+        b"#!/bin/sh
+echo fake
+",
+    )
+    .unwrap();
+
+    let state_dir = home_tmp
+        .path()
+        .join(".local")
+        .join("state")
+        .join("portpool");
+    fs::create_dir_all(&state_dir).unwrap();
+    let install_json = state_dir.join("install.json");
+    let metadata = format!(
+        r#"{{
+            "schema_version": 1,
+            "managed": false,
+            "installer": "homebrew",
+            "repo": "bergbacher/portpool",
+            "version": "v1.0.0",
+            "binary_path": "{}",
+            "installed_at": "2026-05-17T00:00:00Z"
+        }}"#,
+        fake_bin.display()
+    );
+    fs::write(&install_json, metadata).unwrap();
+
+    portpool(&repo, home_tmp.path())
+        .args(["uninstall", "--yes"])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("managed=false")
+                .or(predicate::str::contains("Use your package manager")),
+        );
+    assert!(
+        fake_bin.exists(),
+        "binary should NOT be removed (unmanaged install)"
+    );
+    assert!(!state_dir.exists(), "state dir should still be cleaned");
+}

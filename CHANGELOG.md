@@ -26,6 +26,7 @@ The first stable release.
 - `portpool clean [--all]` — removes leases whose host port has no listener.
 - `portpool forget [worktree-name] [--yes]` — interactive picker (or non-interactive by name) for removing all leases of one or more worktrees. Uses an embedded multi-select TUI; non-interactive failure on piped stdin gives an actionable error.
 - `portpool update [--check]` — self-update from GitHub Releases when installed via `install.sh`. Reads `~/.local/state/portpool/install.json`, queries the GH Releases API, downloads the platform artifact, verifies SHA256, atomically replaces the binary (`fs::rename` on Unix), and rewrites the install metadata. Refuses to install on checksum mismatch.
+- `portpool uninstall [--yes]` — removes the local state directory (`~/.local/state/portpool`) and, when `install.json` marks the install as managed, the binary itself. Refuses to touch the binary for unmanaged installs (Homebrew, `cargo install`, etc.) and points at the package manager instead.
 
 ### Distribution
 

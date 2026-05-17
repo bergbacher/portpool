@@ -9,6 +9,7 @@ pub(crate) mod release;
 pub(crate) mod run;
 pub(crate) mod setup;
 pub(crate) mod status;
+pub(crate) mod uninstall;
 pub(crate) mod update;
 
 use anyhow::Result;

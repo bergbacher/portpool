@@ -83,5 +83,9 @@ fn run() -> Result<ExitCode> {
             commands::update::cmd_update(check)?;
             Ok(ExitCode::SUCCESS)
         }
+        Commands::Uninstall { yes } => {
+            commands::uninstall::cmd_uninstall(yes)?;
+            Ok(ExitCode::SUCCESS)
+        }
     }
 }

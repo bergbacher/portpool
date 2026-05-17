@@ -132,3 +132,28 @@ With `--check`, reports whether an update is available without downloading or re
 **macOS Gatekeeper (v1 caveat):** the downloaded binary is not yet code-signed. After `portpool update`, macOS may quarantine the replacement binary on first run. See the README for the `xattr` workaround. Code signing is planned for v2.
 
 **Windows:** Windows is built in CI but does not ship an installer. Use `cargo install --path .` from a checkout to build locally. `portpool update` is not supported on Windows in v1.
+
+## `portpool uninstall`
+
+Removes Portpool's local state and, when the install is managed by the official installer, the binary itself.
+
+Without `--yes`, lists what will be deleted and asks for confirmation.
+
+What gets removed:
+
+- The state directory at `~/.local/state/portpool` (contains `leases.sqlite` and `install.json`)
+- The binary at the path recorded in `install.json` — only if `managed: true` is set there
+
+What is left alone:
+
+- The binary, if `install.json` is missing or marks the install as unmanaged (e.g., a Homebrew install). The command points at the package manager instead.
+- `.portpool.env` files inside individual repos. They are gitignored and harmless; remove them manually if you want a clean sweep.
+
+Examples:
+
+```bash
+portpool uninstall          # confirm interactively, then remove
+portpool uninstall --yes    # remove without prompting
+```
+
+On Unix, removing the running binary is safe — the kernel keeps the inode open until the process exits, so `portpool uninstall` finishes cleanly even though the binary file is unlinked mid-execution. Subsequent invocations of `portpool` will then fail with "command not found".

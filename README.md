@@ -119,6 +119,7 @@ portpool release
 portpool clean [--all]
 portpool forget [worktree-name] [--yes]
 portpool update [--check]
+portpool uninstall [--yes]
 ```
 
 Full per-command reference: [docs/commands.md](docs/commands.md).

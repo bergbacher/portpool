@@ -72,4 +72,11 @@ pub(crate) enum Commands {
         #[arg(long)]
         check: bool,
     },
+    /// Remove portpool's local state, and the binary itself if it was
+    /// installed by the official installer.
+    Uninstall {
+        /// Skip the confirmation prompt.
+        #[arg(short, long)]
+        yes: bool,
+    },
 }
