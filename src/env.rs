@@ -113,7 +113,10 @@ mod tests {
                 },
             );
         }
-        PortConfig { services }
+        PortConfig {
+            services,
+            env: BTreeMap::new(),
+        }
     }
 
     #[test]

@@ -9,6 +9,8 @@ pub(crate) const CONFIG_FILE: &str = ".ports.yml";
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct PortConfig {
     pub(crate) services: BTreeMap<String, ServiceConfig>,
+    #[serde(default)]
+    pub(crate) env: BTreeMap<String, String>,
 }
 
 impl PortConfig {
@@ -180,5 +182,42 @@ mod tests {
         );
         let config = PortConfig::load(dir.path()).unwrap();
         assert_eq!(config.services["dns"].protocol(), "udp");
+    }
+
+    #[test]
+    fn loads_config_with_empty_env_block() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\nenv: {}\n",
+        );
+        let config = PortConfig::load(dir.path()).unwrap();
+        assert!(config.env.is_empty());
+    }
+
+    #[test]
+    fn loads_config_without_env_block() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\n",
+        );
+        let config = PortConfig::load(dir.path()).unwrap();
+        assert!(config.env.is_empty());
+    }
+
+    #[test]
+    fn loads_config_with_env_entries_present() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\nenv:\n  APP_URL: \"http://localhost:${PORT}\"\n",
+        );
+        let config = PortConfig::load(dir.path()).unwrap();
+        assert_eq!(config.env.len(), 1);
+        assert_eq!(
+            config.env.get("APP_URL").unwrap(),
+            "http://localhost:${PORT}"
+        );
     }
 }

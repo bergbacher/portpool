@@ -81,7 +81,10 @@ mod tests {
                 },
             );
         }
-        let config = PortConfig { services: svc_map };
+        let config = PortConfig {
+            services: svc_map,
+            env: BTreeMap::new(),
+        };
         let db = crate::lease::LeaseDb::open_at(&home.join("leases.sqlite")).unwrap();
         App {
             identity,
