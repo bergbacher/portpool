@@ -105,6 +105,25 @@ Target platforms for v1: **macOS + Linux** (x86_64 and arm64). Windows continues
 
 ---
 
+## M7 — Installer + update changelog UX
+
+**Status:** shipped 2026-05-18
+
+**Goal:** surface the relevant CHANGELOG section(s) automatically after `install.sh` and `portpool update`, and expose the same data on demand as `portpool changelog`.
+
+**Deliverables:**
+
+- New module `src/changelog.rs`: HTTP fetcher, Keep-A-Changelog parser, version-range selectors, renderer.
+- New `portpool changelog [<version>] [--since <ver>] [--all]` subcommand.
+- Post-update inline display in `portpool update` showing every section strictly newer than the old installed version.
+- `install.sh` calls `portpool changelog` as its final step.
+- Fetch failure (offline, rate-limited, file moved) degrades to a one-line note; install and update remain successful.
+- `docs/commands.md` gains a `portpool changelog` entry.
+
+**Done when:** a fresh install via `install.sh` ends with the new version's CHANGELOG section printed to stdout; `portpool update` after a self-update prints all intervening release sections; `portpool changelog --all` prints the full file.
+
+---
+
 ## Conventions
 
 - Each milestone is its own brainstorm → spec → plan → implementation cycle, run through the extended superpowers workflow.
