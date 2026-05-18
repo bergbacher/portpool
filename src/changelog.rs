@@ -3,6 +3,7 @@
 // `parse_sections` is pure. `fetch_changelog` is the only function that touches the
 // network. `fetch_and_show_since` is a thin orchestrator used by `portpool update`.
 
+use anyhow::{Context, Result};
 use std::cmp::Ordering;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -17,7 +18,6 @@ pub(crate) struct Section {
     pub(crate) body: String,
 }
 
-#[allow(dead_code)]
 pub(crate) fn parse_sections(content: &str) -> Vec<Section> {
     let mut sections: Vec<Section> = Vec::new();
     let mut current: Option<(String, Option<String>, Vec<&str>)> = None;
@@ -37,7 +37,6 @@ pub(crate) fn parse_sections(content: &str) -> Vec<Section> {
     sections
 }
 
-#[allow(dead_code)]
 fn finish(version: String, date: Option<String>, body_lines: Vec<&str>) -> Section {
     let joined = body_lines.join("\n");
     Section {
@@ -51,7 +50,6 @@ fn finish(version: String, date: Option<String>, body_lines: Vec<&str>) -> Secti
 /// Keep-A-Changelog version heading; otherwise `None`. Accepts em-dash, en-dash,
 /// or hyphen as the separator before the date. Footer link refs like
 /// `[1.0.0]: https://...` are not headings and return `None`.
-#[allow(dead_code)]
 fn parse_heading(line: &str) -> Option<(String, Option<String>)> {
     let rest = line.strip_prefix("## [")?;
     let close = rest.find(']')?;
@@ -90,7 +88,6 @@ pub(crate) fn select_version<'a>(sections: &'a [Section], version: &str) -> Opti
         .find(|s| s.version != "Unreleased" && s.version == target)
 }
 
-#[allow(dead_code)]
 pub(crate) fn select_since<'a>(sections: &'a [Section], since: &str) -> Vec<&'a Section> {
     sections
         .iter()
@@ -99,7 +96,6 @@ pub(crate) fn select_since<'a>(sections: &'a [Section], since: &str) -> Vec<&'a 
         .collect()
 }
 
-#[allow(dead_code)]
 pub(crate) fn compare(a: &str, b: &str) -> Ordering {
     let parse = |s: &str| -> Vec<u32> {
         strip_v_prefix(s)
@@ -115,7 +111,6 @@ pub(crate) fn compare(a: &str, b: &str) -> Ordering {
     av.cmp(&bv)
 }
 
-#[allow(dead_code)]
 pub(crate) fn render(sections: &[&Section], header: Option<&str>) -> String {
     if sections.is_empty() {
         return String::new();
@@ -145,6 +140,44 @@ pub(crate) fn render(sections: &[&Section], header: Option<&str>) -> String {
         }
     }
     out
+}
+
+#[allow(dead_code)]
+pub(crate) fn fetch_changelog(repo: &str, tag: &str) -> Result<String> {
+    let url = format!("https://raw.githubusercontent.com/{repo}/{tag}/CHANGELOG.md");
+    let resp = ureq::get(&url)
+        .set(
+            "User-Agent",
+            &format!("portpool/{}", env!("CARGO_PKG_VERSION")),
+        )
+        .call()
+        .with_context(|| format!("could not fetch {url}"))?;
+    resp.into_string()
+        .with_context(|| format!("could not read body of {url}"))
+}
+
+/// Fetches the CHANGELOG at `current_tag`, parses, selects sections strictly
+/// newer than `old_version`, and renders them with a "What's new since X:"
+/// header. Returns the rendered string (or empty if no newer sections exist).
+///
+/// Returns `Err` only on HTTP / fetch failure so callers can decide whether
+/// to swallow it. `portpool update` swallows it and prints a single-line
+/// fallback message; tests can assert on the rendered text directly without
+/// stdout capture.
+#[allow(dead_code)]
+pub(crate) fn fetch_and_show_since(
+    repo: &str,
+    current_tag: &str,
+    old_version: &str,
+) -> Result<String> {
+    let content = fetch_changelog(repo, current_tag)?;
+    let sections = parse_sections(&content);
+    let newer = select_since(&sections, old_version);
+    if newer.is_empty() {
+        return Ok(String::new());
+    }
+    let header = format!("What's new since {old_version}:");
+    Ok(render(&newer, Some(&header)))
 }
 
 #[cfg(test)]
