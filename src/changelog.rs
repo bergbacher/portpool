@@ -115,6 +115,38 @@ pub(crate) fn compare(a: &str, b: &str) -> Ordering {
     av.cmp(&bv)
 }
 
+#[allow(dead_code)]
+pub(crate) fn render(sections: &[&Section], header: Option<&str>) -> String {
+    if sections.is_empty() {
+        return String::new();
+    }
+    let mut out = String::new();
+    if let Some(h) = header {
+        out.push('\n');
+        out.push_str(h);
+        out.push_str("\n\n");
+    }
+    for (i, s) in sections.iter().enumerate() {
+        out.push_str("## [");
+        out.push_str(&s.version);
+        out.push(']');
+        if let Some(d) = &s.date {
+            out.push_str(" — ");
+            out.push_str(d);
+        }
+        out.push('\n');
+        if !s.body.is_empty() {
+            out.push('\n');
+            out.push_str(&s.body);
+            out.push('\n');
+        }
+        if i + 1 < sections.len() {
+            out.push('\n');
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,5 +358,53 @@ body
         // And in the normal case it's not in the result either.
         let got2 = select_since(&s, "1.0.0");
         assert!(!got2.iter().any(|s| s.version == "Unreleased"));
+    }
+
+    #[test]
+    fn render_includes_optional_header() {
+        let s = fixture_sections();
+        let selected: Vec<&Section> = vec![&s[1], &s[2]];
+        let out = render(&selected, Some("What's new since 1.0.0:"));
+        assert!(out.starts_with("\nWhat's new since 1.0.0:\n\n"));
+        assert!(out.contains("## [1.2.0] — 2026-07-01"));
+        assert!(out.contains("## [1.1.0] — 2026-06-01"));
+    }
+
+    #[test]
+    fn render_omits_header_when_none() {
+        let s = fixture_sections();
+        let selected: Vec<&Section> = vec![&s[1]];
+        let out = render(&selected, None);
+        assert!(!out.contains("What's new"));
+        assert!(out.contains("## [1.2.0] — 2026-07-01"));
+    }
+
+    #[test]
+    fn render_empty_sections_returns_empty_string() {
+        let out = render(&[], Some("header"));
+        assert_eq!(out, "");
+    }
+
+    #[test]
+    fn render_preserves_section_body_verbatim() {
+        let s = Section {
+            version: "1.0.0".into(),
+            date: Some("2026-05-17".into()),
+            body: "### Added\n- One\n- Two".into(),
+        };
+        let out = render(&[&s], None);
+        assert!(out.contains("### Added\n- One\n- Two"));
+    }
+
+    #[test]
+    fn render_section_without_date() {
+        let s = Section {
+            version: "Unreleased".into(),
+            date: None,
+            body: "ahead".into(),
+        };
+        let out = render(&[&s], None);
+        assert!(out.contains("## [Unreleased]"));
+        assert!(!out.contains("—"));
     }
 }
