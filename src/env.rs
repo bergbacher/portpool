@@ -39,6 +39,18 @@ pub(crate) fn env_pairs(
         "COMPOSE_PROJECT_NAME".to_string(),
         identity.compose_project_name.clone(),
     ));
+
+    // Computed vars: resolve each template against the pairs accumulated so
+    // far. PortConfig::load has already validated names and references, so
+    // an unknown ref here would mean validation regressed — surface it via
+    // panic rather than silently dropping the entry.
+    let lookup: std::collections::BTreeMap<String, String> = pairs.iter().cloned().collect();
+    for (key, template) in &config.env {
+        let value = substitute(template, &lookup).unwrap_or_else(|e| {
+            panic!("BUG: env template '{key}' should have been validated: {e}")
+        });
+        pairs.push((key.clone(), value));
+    }
     pairs
 }
 
@@ -121,7 +133,6 @@ pub(crate) fn parse_template(template: &str) -> anyhow::Result<Vec<Segment<'_>>>
 /// values reach this function. Callers should treat unknown
 /// references in production paths as a missed validation step,
 /// not as a recoverable runtime condition.
-#[allow(dead_code)]
 pub(crate) fn substitute(
     template: &str,
     map: &std::collections::BTreeMap<String, String>,
@@ -424,5 +435,103 @@ mod tests {
         let map = lookup(&[]);
         let err = substitute("${unterminated", &map).unwrap_err().to_string();
         assert!(err.contains("unterminated"), "got: {err}");
+    }
+
+    fn fixture_config_with_env(services: &[(&str, u16, &str)], env: &[(&str, &str)]) -> PortConfig {
+        let mut svc_map = BTreeMap::new();
+        for (name, target, env_name) in services {
+            svc_map.insert(
+                (*name).to_string(),
+                ServiceConfig {
+                    target: *target,
+                    env: (*env_name).to_string(),
+                    protocol: None,
+                },
+            );
+        }
+        let env_map: BTreeMap<String, String> = env
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        PortConfig {
+            services: svc_map,
+            env: env_map,
+        }
+    }
+
+    #[test]
+    fn env_pairs_no_env_block_unchanged() {
+        let identity = fixture_identity("main");
+        let config = fixture_config_with_env(&[("web", 3000, "PORT")], &[]);
+        let leases = vec![fixture_lease("web", 30000, 3000)];
+        let pairs = env_pairs(&config, &identity, &leases);
+        let names: Vec<&str> = pairs.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(names, vec!["PORT", "COMPOSE_PROJECT_NAME"]);
+    }
+
+    #[test]
+    fn env_pairs_computed_appended_after_port_and_cpn() {
+        let identity = fixture_identity("main");
+        let config = fixture_config_with_env(
+            &[("web", 3000, "PORT")],
+            &[("APP_URL", "http://localhost:${PORT}")],
+        );
+        let leases = vec![fixture_lease("web", 31000, 3000)];
+        let pairs = env_pairs(&config, &identity, &leases);
+        let names: Vec<&str> = pairs.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(names, vec!["PORT", "COMPOSE_PROJECT_NAME", "APP_URL"]);
+        let app_url = pairs.iter().find(|(k, _)| k == "APP_URL").unwrap();
+        assert_eq!(app_url.1, "http://localhost:31000");
+    }
+
+    #[test]
+    fn env_pairs_computed_alphabetical_among_themselves() {
+        let identity = fixture_identity("main");
+        let config = fixture_config_with_env(
+            &[("web", 3000, "PORT"), ("db", 5432, "POSTGRES_PORT")],
+            &[
+                ("ZED_URL", "z-${PORT}"),
+                ("ALPHA_URL", "a-${PORT}"),
+                ("MID_URL", "m-${POSTGRES_PORT}"),
+            ],
+        );
+        let leases = vec![
+            fixture_lease("web", 31000, 3000),
+            fixture_lease("db", 35432, 5432),
+        ];
+        let pairs = env_pairs(&config, &identity, &leases);
+        let pos = |name: &str| pairs.iter().position(|(k, _)| k == name).unwrap();
+        assert!(pos("ALPHA_URL") < pos("MID_URL"));
+        assert!(pos("MID_URL") < pos("ZED_URL"));
+        assert!(pos("COMPOSE_PROJECT_NAME") < pos("ALPHA_URL"));
+    }
+
+    #[test]
+    fn env_pairs_computed_resolves_compose_project_name_ref() {
+        let identity = fixture_identity("main");
+        let config = fixture_config_with_env(
+            &[("web", 3000, "PORT")],
+            &[("PROJECT", "${COMPOSE_PROJECT_NAME}")],
+        );
+        let leases = vec![fixture_lease("web", 30000, 3000)];
+        let pairs = env_pairs(&config, &identity, &leases);
+        let project = pairs.iter().find(|(k, _)| k == "PROJECT").unwrap();
+        assert_eq!(project.1, "test-repo-main-deadbeef");
+    }
+
+    #[test]
+    fn write_env_file_includes_computed_vars() {
+        let dir = tempdir().unwrap();
+        let mut identity = fixture_identity("main");
+        identity.repo_root = dir.path().to_path_buf();
+        let config = fixture_config_with_env(
+            &[("web", 3000, "PORT")],
+            &[("APP_URL", "http://localhost:${PORT}")],
+        );
+        let leases = vec![fixture_lease("web", 30000, 3000)];
+        write_env_file(&identity, &config, &leases).unwrap();
+        let content = std::fs::read_to_string(dir.path().join(ENV_FILE)).unwrap();
+        assert!(content.contains("PORT=30000"));
+        assert!(content.contains("APP_URL=http://localhost:30000"));
     }
 }
