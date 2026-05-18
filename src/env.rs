@@ -36,7 +36,7 @@ pub(crate) fn env_pairs(
         }
     }
     pairs.push((
-        "COMPOSE_PROJECT_NAME".to_string(),
+        crate::config::COMPOSE_PROJECT_NAME.to_string(),
         identity.compose_project_name.clone(),
     ));
 

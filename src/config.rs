@@ -1,6 +1,6 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -39,7 +39,7 @@ impl PortConfig {
         }
 
         // Build name set for the env block: port vars + reserved CPN.
-        let port_env_names: std::collections::BTreeMap<&str, &str> = config
+        let port_env_names: BTreeMap<&str, &str> = config
             .services
             .iter()
             .map(|(svc, sc)| (sc.env.as_str(), svc.as_str()))
@@ -60,7 +60,7 @@ impl PortConfig {
                 bail!("env entry '{key}' shadows the port-var for service '{svc}'");
             }
             let segments = crate::env::parse_template(template)
-                .map_err(|e| anyhow::anyhow!("env entry '{key}': {e}"))?;
+                .map_err(|e| anyhow!("env entry '{key}': {e}"))?;
             for seg in segments {
                 if let crate::env::Segment::Ref(name) = seg
                     && !namespace.contains(name)
@@ -76,9 +76,8 @@ impl PortConfig {
     /// Returns the set of names a template `${VAR}` may legally reference.
     /// Single source of truth for the template namespace, consulted both
     /// by validation in `load()` and by `env_pairs()` at resolution time.
-    pub(crate) fn template_namespace(&self) -> std::collections::BTreeSet<&str> {
-        let mut names: std::collections::BTreeSet<&str> =
-            self.services.values().map(|s| s.env.as_str()).collect();
+    pub(crate) fn template_namespace(&self) -> BTreeSet<&str> {
+        let mut names: BTreeSet<&str> = self.services.values().map(|s| s.env.as_str()).collect();
         names.insert(COMPOSE_PROJECT_NAME);
         names
     }
@@ -341,6 +340,17 @@ mod tests {
         );
         let err = PortConfig::load(dir.path()).unwrap_err().to_string();
         assert!(err.contains("unterminated"), "got: {err}");
+    }
+
+    #[test]
+    fn rejects_empty_braces_in_template() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\nenv:\n  URL: \"${}\"\n",
+        );
+        let err = PortConfig::load(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("empty"), "got: {err}");
     }
 
     #[test]

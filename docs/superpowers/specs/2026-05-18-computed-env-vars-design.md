@@ -223,3 +223,9 @@ After implementation:
 ## Rollout
 
 Single milestone, single PR, additive. Existing `.ports.yml` files remain valid with zero edits. No deprecation, no migration, no flag.
+
+## Validator Findings (deferred)
+
+| Severity | Lens | Location | Recommendation | Why deferred |
+|---|---|---|---|---|
+| P2-structural | SoC | `src/config.rs:112` (`is_valid_env_key`) + `src/env.rs` (`is_valid_name`) | Consolidate the two byte-for-byte identical predicates into one shared `pub(crate)` helper (likely promote `is_valid_name` and call it from `config.rs`). | Introduces shared API surface across the config/env module boundary. Logic is in sync today; a future character-set change would only need to be applied twice. Defer to a small follow-up. |
