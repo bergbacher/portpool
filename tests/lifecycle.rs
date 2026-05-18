@@ -427,3 +427,105 @@ echo fake
     );
     assert!(!state_dir.exists(), "state dir should still be cleaned");
 }
+
+#[test]
+fn lifecycle_setup_with_computed_env_writes_resolved_values() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    fs::write(
+        repo.join(".ports.yml"),
+        include_str!("fixtures/computed-env.yml"),
+    )
+    .unwrap();
+
+    portpool(&repo, home_tmp.path())
+        .arg("setup")
+        .assert()
+        .success();
+
+    let env_text = fs::read_to_string(repo.join(".portpool.env")).unwrap();
+
+    // Port vars and CPN present (positions not asserted).
+    assert!(env_text.contains("PORT="), "missing PORT=:\n{env_text}");
+    assert!(
+        env_text.contains("POSTGRES_PORT="),
+        "missing POSTGRES_PORT=:\n{env_text}"
+    );
+    assert!(
+        env_text.contains("COMPOSE_PROJECT_NAME="),
+        "missing CPN=:\n{env_text}"
+    );
+
+    // Computed vars present and resolved.
+    let lines: Vec<&str> = env_text.lines().collect();
+    let app_url_line = lines
+        .iter()
+        .find(|l| l.starts_with("APP_URL="))
+        .expect("APP_URL missing");
+    let port_line = lines
+        .iter()
+        .find(|l| l.starts_with("PORT="))
+        .expect("PORT missing");
+    let port_value = port_line.trim_start_matches("PORT=");
+    assert_eq!(
+        *app_url_line,
+        format!("APP_URL=http://localhost:{port_value}")
+    );
+
+    let db_url_line = lines
+        .iter()
+        .find(|l| l.starts_with("DATABASE_URL="))
+        .expect("DATABASE_URL missing");
+    let pg_line = lines
+        .iter()
+        .find(|l| l.starts_with("POSTGRES_PORT="))
+        .expect("POSTGRES_PORT missing");
+    let pg_value = pg_line.trim_start_matches("POSTGRES_PORT=");
+    assert_eq!(
+        *db_url_line,
+        format!("DATABASE_URL=postgresql://localhost:{pg_value}/dev")
+    );
+
+    let project_line = lines
+        .iter()
+        .find(|l| l.starts_with("PROJECT="))
+        .expect("PROJECT missing");
+    let cpn_line = lines
+        .iter()
+        .find(|l| l.starts_with("COMPOSE_PROJECT_NAME="))
+        .expect("CPN missing");
+    let cpn_value = cpn_line.trim_start_matches("COMPOSE_PROJECT_NAME=");
+    assert_eq!(*project_line, format!("PROJECT={cpn_value}"));
+
+    // Ordering invariant: every computed var comes after CPN.
+    let cpn_idx = lines
+        .iter()
+        .position(|l| l.starts_with("COMPOSE_PROJECT_NAME="))
+        .unwrap();
+    for name in ["APP_URL=", "DATABASE_URL=", "PROJECT="] {
+        let idx = lines.iter().position(|l| l.starts_with(name)).unwrap();
+        assert!(
+            idx > cpn_idx,
+            "{name} should come after COMPOSE_PROJECT_NAME=:\n{env_text}"
+        );
+    }
+
+    // Computed vars among themselves are alphabetical by key.
+    let comp_positions: Vec<usize> = ["APP_URL=", "DATABASE_URL=", "PROJECT="]
+        .iter()
+        .map(|n| lines.iter().position(|l| l.starts_with(n)).unwrap())
+        .collect();
+    assert_eq!(
+        comp_positions,
+        {
+            let mut sorted = comp_positions.clone();
+            sorted.sort();
+            sorted
+        },
+        "computed vars not in alphabetical order:\n{env_text}"
+    );
+}

@@ -1,0 +1,13 @@
+services:
+  web:
+    target: 3000
+    env: PORT
+
+  postgres:
+    target: 5432
+    env: POSTGRES_PORT
+
+env:
+  APP_URL: "http://localhost:${PORT}"
+  DATABASE_URL: "postgresql://localhost:${POSTGRES_PORT}/dev"
+  PROJECT: "${COMPOSE_PROJECT_NAME}"
