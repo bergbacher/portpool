@@ -3,6 +3,7 @@ use clap::Parser;
 use std::process::ExitCode;
 
 mod app;
+mod changelog;
 mod cli;
 mod commands;
 mod compose;
