@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 pub(crate) const CONFIG_FILE: &str = ".ports.yml";
+pub(crate) const COMPOSE_PROJECT_NAME: &str = "COMPOSE_PROJECT_NAME";
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct PortConfig {
@@ -36,7 +37,50 @@ impl PortConfig {
                 bail!("service {name} target port must be greater than zero");
             }
         }
+
+        // Build name set for the env block: port vars + reserved CPN.
+        let port_env_names: std::collections::BTreeMap<&str, &str> = config
+            .services
+            .iter()
+            .map(|(svc, sc)| (sc.env.as_str(), svc.as_str()))
+            .collect();
+        let namespace = config.template_namespace();
+
+        for (key, template) in &config.env {
+            if key.trim().is_empty() {
+                bail!("env entry name cannot be empty");
+            }
+            if !is_valid_env_key(key) {
+                bail!("env entry name '{key}' must match [A-Z_][A-Z0-9_]*");
+            }
+            if key == COMPOSE_PROJECT_NAME {
+                bail!("env entry 'COMPOSE_PROJECT_NAME' is reserved");
+            }
+            if let Some(svc) = port_env_names.get(key.as_str()) {
+                bail!("env entry '{key}' shadows the port-var for service '{svc}'");
+            }
+            let segments = crate::env::parse_template(template)
+                .map_err(|e| anyhow::anyhow!("env entry '{key}': {e}"))?;
+            for seg in segments {
+                if let crate::env::Segment::Ref(name) = seg
+                    && !namespace.contains(name)
+                {
+                    bail!("env entry '{key}' references undefined variable '{name}'");
+                }
+            }
+        }
+
         Ok(config)
+    }
+
+    /// Returns the set of names a template `${VAR}` may legally reference.
+    /// Single source of truth for the template namespace, consulted both
+    /// by validation in `load()` and by `env_pairs()` at resolution time.
+    pub(crate) fn template_namespace(&self) -> std::collections::BTreeSet<&str> {
+        let mut names: std::collections::BTreeSet<&str> =
+            self.services.values().map(|s| s.env.as_str()).collect();
+        names.insert(COMPOSE_PROJECT_NAME);
+        names
     }
 }
 
@@ -64,6 +108,15 @@ fn validate_service_name(name: &str) -> Result<()> {
         bail!("service name {name:?} may only contain letters, numbers, '-' and '_'");
     }
     Ok(())
+}
+
+fn is_valid_env_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_uppercase() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
 #[cfg(test)]
@@ -219,5 +272,94 @@ mod tests {
             config.env.get("APP_URL").unwrap(),
             "http://localhost:${PORT}"
         );
+    }
+
+    #[test]
+    fn rejects_empty_env_key() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\nenv:\n  '': \"x\"\n",
+        );
+        let err = PortConfig::load(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("cannot be empty"), "got: {err}");
+    }
+
+    #[test]
+    fn rejects_invalid_env_key_chars() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\nenv:\n  bad-key: \"x\"\n",
+        );
+        let err = PortConfig::load(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("must match"), "got: {err}");
+    }
+
+    #[test]
+    fn rejects_env_key_collision_with_port_var() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\nenv:\n  PORT: \"x\"\n",
+        );
+        let err = PortConfig::load(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("shadows the port-var"), "got: {err}");
+        assert!(err.contains("'web'"), "got: {err}");
+    }
+
+    #[test]
+    fn rejects_env_key_reserved_compose_project_name() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\nenv:\n  COMPOSE_PROJECT_NAME: \"x\"\n",
+        );
+        let err = PortConfig::load(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("reserved"), "got: {err}");
+    }
+
+    #[test]
+    fn rejects_undefined_template_reference() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\nenv:\n  URL: \"${OTHER}\"\n",
+        );
+        let err = PortConfig::load(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("undefined variable"), "got: {err}");
+        assert!(err.contains("OTHER"), "got: {err}");
+        assert!(err.contains("URL"), "got: {err}");
+    }
+
+    #[test]
+    fn rejects_unterminated_brace_in_template() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\nenv:\n  URL: \"http://${PORT\"\n",
+        );
+        let err = PortConfig::load(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("unterminated"), "got: {err}");
+    }
+
+    #[test]
+    fn accepts_compose_project_name_reference() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\nenv:\n  PROJECT: \"${COMPOSE_PROJECT_NAME}\"\n",
+        );
+        PortConfig::load(dir.path()).unwrap();
+    }
+
+    #[test]
+    fn accepts_template_with_known_port_var() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "services:\n  web:\n    target: 3000\n    env: PORT\nenv:\n  URL: \"http://localhost:${PORT}\"\n",
+        );
+        PortConfig::load(dir.path()).unwrap();
     }
 }
