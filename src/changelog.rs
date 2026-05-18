@@ -3,7 +3,8 @@
 // `parse_sections` is pure. `fetch_changelog` is the only function that touches the
 // network. `fetch_and_show_since` is a thin orchestrator used by `portpool update`.
 
-#[allow(dead_code)]
+use std::cmp::Ordering;
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Section {
     /// Version string without surrounding brackets and without leading "v"
@@ -74,9 +75,44 @@ fn parse_heading(line: &str) -> Option<(String, Option<String>)> {
     Some((version, date))
 }
 
-#[allow(dead_code)]
 fn strip_v_prefix(s: &str) -> &str {
     s.strip_prefix('v').unwrap_or(s)
+}
+
+#[allow(dead_code)]
+pub(crate) fn select_version<'a>(sections: &'a [Section], version: &str) -> Option<&'a Section> {
+    let target = strip_v_prefix(version);
+    if target == "Unreleased" {
+        return None;
+    }
+    sections
+        .iter()
+        .find(|s| s.version != "Unreleased" && s.version == target)
+}
+
+#[allow(dead_code)]
+pub(crate) fn select_since<'a>(sections: &'a [Section], since: &str) -> Vec<&'a Section> {
+    sections
+        .iter()
+        .filter(|s| s.version != "Unreleased")
+        .filter(|s| compare(&s.version, since) == Ordering::Greater)
+        .collect()
+}
+
+#[allow(dead_code)]
+pub(crate) fn compare(a: &str, b: &str) -> Ordering {
+    let parse = |s: &str| -> Vec<u32> {
+        strip_v_prefix(s)
+            .split('.')
+            .map(|c| c.parse::<u32>().unwrap_or(0))
+            .collect()
+    };
+    let mut av = parse(a);
+    let mut bv = parse(b);
+    let len = av.len().max(bv.len());
+    av.resize(len, 0);
+    bv.resize(len, 0);
+    av.cmp(&bv)
 }
 
 #[cfg(test)]
@@ -185,5 +221,110 @@ body
     fn parse_sections_returns_empty_for_no_headings() {
         let s = parse_sections("# Changelog\n\nNothing here.\n");
         assert_eq!(s.len(), 0);
+    }
+
+    #[test]
+    fn compare_orders_by_semver_components() {
+        assert!(compare("1.0.0", "0.9.9") == std::cmp::Ordering::Greater);
+        assert!(compare("1.0.0", "1.0.0") == std::cmp::Ordering::Equal);
+        assert!(compare("1.0.0", "1.0.1") == std::cmp::Ordering::Less);
+    }
+
+    #[test]
+    fn compare_handles_v_prefix() {
+        assert!(compare("v1.0.0", "1.0.0") == std::cmp::Ordering::Equal);
+        assert!(compare("v1.0.0", "v0.9.0") == std::cmp::Ordering::Greater);
+    }
+
+    #[test]
+    fn compare_handles_zero_padded_lengths() {
+        assert!(compare("1.0", "1.0.0") == std::cmp::Ordering::Equal);
+        assert!(compare("1", "1.0.0") == std::cmp::Ordering::Equal);
+        assert!(compare("2", "1.99.99") == std::cmp::Ordering::Greater);
+    }
+
+    fn fixture_sections() -> Vec<Section> {
+        vec![
+            Section {
+                version: "Unreleased".into(),
+                date: None,
+                body: "ahead".into(),
+            },
+            Section {
+                version: "1.2.0".into(),
+                date: Some("2026-07-01".into()),
+                body: "v1.2".into(),
+            },
+            Section {
+                version: "1.1.0".into(),
+                date: Some("2026-06-01".into()),
+                body: "v1.1".into(),
+            },
+            Section {
+                version: "1.0.0".into(),
+                date: Some("2026-05-17".into()),
+                body: "v1.0".into(),
+            },
+        ]
+    }
+
+    #[test]
+    fn select_version_matches_without_v_prefix() {
+        let s = fixture_sections();
+        let got = select_version(&s, "1.1.0").unwrap();
+        assert_eq!(got.version, "1.1.0");
+    }
+
+    #[test]
+    fn select_version_matches_with_v_prefix() {
+        let s = fixture_sections();
+        let got = select_version(&s, "v1.1.0").unwrap();
+        assert_eq!(got.version, "1.1.0");
+    }
+
+    #[test]
+    fn select_version_returns_none_for_unknown() {
+        let s = fixture_sections();
+        assert!(select_version(&s, "9.9.9").is_none());
+    }
+
+    #[test]
+    fn select_version_skips_unreleased() {
+        let s = fixture_sections();
+        assert!(select_version(&s, "Unreleased").is_none());
+    }
+
+    #[test]
+    fn select_since_returns_strictly_newer_descending() {
+        let s = fixture_sections();
+        let got = select_since(&s, "1.0.0");
+        let versions: Vec<&str> = got.iter().map(|s| s.version.as_str()).collect();
+        assert_eq!(versions, vec!["1.2.0", "1.1.0"]);
+    }
+
+    #[test]
+    fn select_since_excludes_the_baseline_version() {
+        let s = fixture_sections();
+        let got = select_since(&s, "1.2.0");
+        assert!(got.is_empty(), "expected empty, got: {:?}", got);
+    }
+
+    #[test]
+    fn select_since_normalizes_v_prefix() {
+        let s = fixture_sections();
+        let got = select_since(&s, "v1.0.0");
+        let versions: Vec<&str> = got.iter().map(|s| s.version.as_str()).collect();
+        assert_eq!(versions, vec!["1.2.0", "1.1.0"]);
+    }
+
+    #[test]
+    fn select_since_filters_out_unreleased() {
+        let s = fixture_sections();
+        // Even when there's nothing released since baseline, Unreleased never appears.
+        let got = select_since(&s, "1.2.0");
+        assert!(!got.iter().any(|s| s.version == "Unreleased"));
+        // And in the normal case it's not in the result either.
+        let got2 = select_since(&s, "1.0.0");
+        assert!(!got2.iter().any(|s| s.version == "Unreleased"));
     }
 }
