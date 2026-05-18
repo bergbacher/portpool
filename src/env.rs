@@ -69,6 +69,62 @@ pub(crate) fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+#[derive(Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(crate) enum Segment<'a> {
+    Lit(&'a str),
+    Ref(&'a str),
+}
+
+#[allow(dead_code)]
+pub(crate) fn parse_template(template: &str) -> anyhow::Result<Vec<Segment<'_>>> {
+    use anyhow::bail;
+    let mut segments = Vec::new();
+    let bytes = template.as_bytes();
+    let mut i = 0;
+    let mut lit_start = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'$' && i + 1 < bytes.len() && bytes[i + 1] == b'{' {
+            if i > lit_start {
+                segments.push(Segment::Lit(&template[lit_start..i]));
+            }
+            let name_start = i + 2;
+            let mut j = name_start;
+            while j < bytes.len() && bytes[j] != b'}' {
+                j += 1;
+            }
+            if j >= bytes.len() {
+                bail!("unterminated '${{' starting at offset {i}");
+            }
+            if j == name_start {
+                bail!("empty '${{}}' at offset {i}");
+            }
+            let name = &template[name_start..j];
+            if !is_valid_name(name) {
+                bail!("'${{}}' name '{name}' must match [A-Z_][A-Z0-9_]*");
+            }
+            segments.push(Segment::Ref(name));
+            i = j + 1;
+            lit_start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if lit_start < bytes.len() {
+        segments.push(Segment::Lit(&template[lit_start..]));
+    }
+    Ok(segments)
+}
+
+fn is_valid_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_uppercase() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,5 +285,69 @@ mod tests {
         assert!(!gitignore.exists());
         ensure_gitignore(dir.path()).unwrap();
         assert!(gitignore.exists());
+    }
+
+    #[test]
+    fn parse_template_literal_only() {
+        let segs = parse_template("hello world").unwrap();
+        assert_eq!(segs, vec![Segment::Lit("hello world")]);
+    }
+
+    #[test]
+    fn parse_template_single_ref() {
+        let segs = parse_template("${PORT}").unwrap();
+        assert_eq!(segs, vec![Segment::Ref("PORT")]);
+    }
+
+    #[test]
+    fn parse_template_mixed_segments() {
+        let segs = parse_template("http://localhost:${PORT}/path").unwrap();
+        assert_eq!(
+            segs,
+            vec![
+                Segment::Lit("http://localhost:"),
+                Segment::Ref("PORT"),
+                Segment::Lit("/path"),
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_template_multiple_refs() {
+        let segs = parse_template("${A}-${B}").unwrap();
+        assert_eq!(
+            segs,
+            vec![Segment::Ref("A"), Segment::Lit("-"), Segment::Ref("B"),]
+        );
+    }
+
+    #[test]
+    fn parse_template_literal_dollar_passes_through() {
+        let segs = parse_template("price is $100").unwrap();
+        assert_eq!(segs, vec![Segment::Lit("price is $100")]);
+    }
+
+    #[test]
+    fn parse_template_unterminated_brace_errors() {
+        let err = parse_template("foo ${BAR").unwrap_err().to_string();
+        assert!(err.contains("unterminated"), "got: {err}");
+    }
+
+    #[test]
+    fn parse_template_empty_braces_errors() {
+        let err = parse_template("${}").unwrap_err().to_string();
+        assert!(err.contains("empty"), "got: {err}");
+    }
+
+    #[test]
+    fn parse_template_invalid_name_lowercase_errors() {
+        let err = parse_template("${port}").unwrap_err().to_string();
+        assert!(err.contains("must match"), "got: {err}");
+    }
+
+    #[test]
+    fn parse_template_invalid_name_leading_digit_errors() {
+        let err = parse_template("${1PORT}").unwrap_err().to_string();
+        assert!(err.contains("must match"), "got: {err}");
     }
 }
