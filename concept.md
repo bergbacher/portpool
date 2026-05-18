@@ -65,6 +65,12 @@ COMPOSE_PROJECT_NAME=shop-feature-cart-a13f9c
 
 `.portpool.env` is owned by the CLI and should be gitignored.
 
+### Computed env vars
+
+`.ports.yml` may optionally declare a top-level `env:` block whose values are template strings referencing allocated port vars (`${POSTGRES_PORT}`, `${PORT}`, ...) and `${COMPOSE_PROJECT_NAME}`. Portpool resolves these at `setup` time and writes the resulting `KEY=value` lines into `.portpool.env` after the port block. This is how composite URLs (`DATABASE_URL`, `APP_URL`, ...) flow into `portpool run`, `portpool compose`, and `portpool env` without per-consumer shell glue.
+
+Templates are intentionally minimal: `${VAR}` only, no defaults, no chained references, no shell-style interpolation. Unknown references fail at `setup` with a clear error.
+
 ## Docker Isolation
 
 Docker Compose isolation is managed through a unique project name per repo/worktree:

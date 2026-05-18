@@ -68,6 +68,11 @@ services:
   postgres:
     target: 5432
     env: POSTGRES_PORT
+
+# Optional: composite env vars derived from allocated ports.
+env:
+  APP_URL: "http://localhost:${PORT}"
+  DATABASE_URL: "postgresql://localhost:${POSTGRES_PORT}/dev"
 ```
 
 Worktree setup:
@@ -89,7 +94,11 @@ PORT=34127
 API_PORT=38142
 POSTGRES_PORT=45433
 COMPOSE_PROJECT_NAME=shop-feature-cart-a13f9c
+APP_URL=http://localhost:34127
+DATABASE_URL=postgresql://localhost:45433/dev
 ```
+
+Composite env values (e.g. `APP_URL`, `DATABASE_URL`) are templated from `${VAR}` references in the `env:` block of `.ports.yml` and resolved at `portpool setup`. See [docs/config.md](docs/config.md) for the full syntax.
 
 Docker:
 

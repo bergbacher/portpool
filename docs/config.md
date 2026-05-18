@@ -41,6 +41,34 @@ COMPOSE_PROJECT_NAME=shop-feature-cart-a13f9c
 
 `.portpool.env` should be ignored by Git.
 
+## Computed env (`env:` block in `.ports.yml`)
+
+`.ports.yml` may optionally declare a top-level `env:` block. Each entry maps an env-var name to a template string. Templates use `${VAR}` referencing either a port-var name (any value declared under `services[*].env`) or the literal `COMPOSE_PROJECT_NAME`.
+
+```yaml
+services:
+  postgres:
+    target: 5432
+    env: POSTGRES_PORT
+
+  web:
+    target: 3000
+    env: PORT
+
+env:
+  DATABASE_URL: "postgresql://app:dev@localhost:${POSTGRES_PORT}/app_dev"
+  APP_URL: "http://localhost:${PORT}"
+```
+
+At `portpool setup`, templates are resolved against the allocated ports and the resulting `KEY=value` lines are appended to `.portpool.env` after `COMPOSE_PROJECT_NAME`. `portpool run`, `portpool compose`, and `portpool env` inherit the resolved values via the same `.portpool.env`.
+
+Rules:
+
+- Only `${VAR}` syntax is recognized. No `$VAR`, no `${VAR:-default}`, no nested or chained references between computed entries.
+- A bare `$` outside `${...}` passes through unchanged.
+- Entry names must match `[A-Z_][A-Z0-9_]*`, cannot equal `COMPOSE_PROJECT_NAME`, and cannot shadow any `services[*].env` name.
+- Unknown references, malformed `${...}`, and empty `${}` cause `portpool setup` to fail with an actionable error.
+
 ## Docker Compose
 
 Compose files should use env interpolation for host ports:

@@ -105,6 +105,26 @@ Target platforms for v1: **macOS + Linux** (x86_64 and arm64). Windows continues
 
 ---
 
+## M6 — Computed env vars
+
+**Status:** shipped 2026-05-18
+
+**Goal:** lift composite-URL boilerplate out of consumer shell scripts by allowing `.ports.yml` to declare templated env vars resolved against allocated ports.
+
+**Deliverables:**
+
+- Optional top-level `env:` block in `.ports.yml` with `${VAR}` template syntax
+- Template namespace: `services[*].env` + the literal `COMPOSE_PROJECT_NAME`
+- Validation in `PortConfig::load`: empty/invalid keys, port-var collisions, reserved CPN, malformed templates, undefined references — all fail-fast at setup
+- Resolution in `env_pairs()`: computed vars appended after CPN, alphabetical by key
+- `portpool run` / `portpool compose` / `portpool env` inherit resolved values via existing `env_pairs()` path — no per-command changes
+- `portpool init` template includes a commented `env:` example
+- Docs: `docs/config.md`, `README.md`, `concept.md` updated
+
+**Done when:** an existing `.ports.yml` without an `env:` block continues to work unchanged; a `.ports.yml` with composite URLs in `env:` produces a `.portpool.env` that, when sourced, gives a consumer everything its app needs with no per-repo shell helper.
+
+---
+
 ## Conventions
 
 - Each milestone is its own brainstorm → spec → plan → implementation cycle, run through the extended superpowers workflow.
