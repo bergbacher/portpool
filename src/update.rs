@@ -150,6 +150,13 @@ pub(crate) fn check_and_apply(check_only: bool) -> Result<()> {
         .with_context(|| format!("could not write {}", metadata_path.display()))?;
 
     println!("Updated portpool: {} -> {}", meta.version, release.tag_name);
+
+    match crate::changelog::fetch_and_show_since(&new_meta.repo, &release.tag_name, &meta.version) {
+        Ok(rendered) if !rendered.is_empty() => print!("{rendered}"),
+        Ok(_) => {}
+        Err(_) => println!("(could not fetch release notes — run 'portpool changelog' later)"),
+    }
+
     Ok(())
 }
 
