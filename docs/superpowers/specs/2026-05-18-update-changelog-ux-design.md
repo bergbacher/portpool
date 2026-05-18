@@ -52,6 +52,10 @@ portpool changelog --all            Print the entire CHANGELOG.md.
 
 `<version>` is mutually exclusive with `--since` and `--all`. Clap derive handles that via separate variants behind one subcommand — concretely, the `Changelog` variant carries `version: Option<String>`, `since: Option<String>`, `all: bool`, and the dispatcher in `commands/changelog.rs` enforces the mutual-exclusion with an `anyhow!` if two are given simultaneously.
 
+### `--all` code path
+
+`--all` is a **raw passthrough**: the dispatcher calls `fetch_changelog(repo, tag)` and prints the returned string to stdout without invoking `parse_sections` or any selector. This is the one place where `[Unreleased]` reaches the user; every other path (`select_version`, `select_since`, the inline post-update display) filters it out. Routing `--all` through the parser-then-render pipeline would suppress `[Unreleased]`, which contradicts the "show me everything" intent of the flag.
+
 ## Module contract: `src/changelog.rs`
 
 ```rust
@@ -68,9 +72,12 @@ pub(crate) fn select_since<'a>(sections: &'a [Section], since: &str) -> Vec<&'a 
 pub(crate) fn render(sections: &[&Section], header: Option<&str>) -> String;
 
 /// One-shot helper used by `portpool update`. Fetches, parses, selects strictly-newer-than-`old_version`,
-/// renders with a "What's new since {old_version}:" header, prints to stdout. Returns `Err` on HTTP
-/// failure so callers can decide whether to swallow it.
-pub(crate) fn fetch_and_show_since(repo: &str, current_tag: &str, old_version: &str) -> Result<()>;
+/// renders with a "What's new since {old_version}:" header. Returns the rendered string (or empty if
+/// no newer sections exist) so callers can choose how to surface it; `update.rs` prints it directly,
+/// and tests can assert on the rendered text without stdout capture. Returns `Err` only on HTTP /
+/// fetch failure so callers can decide whether to swallow it (which `update.rs` does, by printing
+/// the standard one-line fallback message).
+pub(crate) fn fetch_and_show_since(repo: &str, current_tag: &str, old_version: &str) -> Result<String>;
 ```
 
 ## Parser rules (Keep-A-Changelog)
@@ -92,12 +99,14 @@ In `src/update.rs::check_and_apply`, after the existing successful update path:
 ```rust
 println!("Updated portpool: {} -> {}", meta.version, release.tag_name);
 
-if let Err(_) = crate::changelog::fetch_and_show_since(
+match crate::changelog::fetch_and_show_since(
     &new_meta.repo,
     &new_meta.version,
     &meta.version,
 ) {
-    println!("(could not fetch release notes — run 'portpool changelog' later)");
+    Ok(rendered) if !rendered.is_empty() => print!("{rendered}"),
+    Ok(_) => {} // No sections newer than old_version — nothing to print.
+    Err(_) => println!("(could not fetch release notes — run 'portpool changelog' later)"),
 }
 ```
 
@@ -213,3 +222,9 @@ No new external dependencies.
 ## Rollout
 
 Single PR, additive. No behaviour change for users who don't update or reinstall. Existing `install.sh` and `portpool update` callers continue to see their familiar one-liner; the new lines are appended below it.
+
+## Validator Findings (deferred)
+
+| Severity | Lens | Location | Recommendation | Why deferred |
+|---|---|---|---|---|
+| P2-structural | DCC | `src/commands/changelog.rs::cmd_changelog` | Extract the three-step `(repo, tag)` fallback chain into a named `resolve_install_context() -> Result<(String, String)>` helper in `src/changelog.rs`. | Introduces a new `pub(crate)` API surface. Logic is currently used by exactly one call site; extracting it now would be speculative. Revisit if `portpool update --check` ever wants to display "what's available" without actually installing. |
