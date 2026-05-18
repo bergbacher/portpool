@@ -77,7 +77,6 @@ fn strip_v_prefix(s: &str) -> &str {
     s.strip_prefix('v').unwrap_or(s)
 }
 
-#[allow(dead_code)]
 pub(crate) fn select_version<'a>(sections: &'a [Section], version: &str) -> Option<&'a Section> {
     let target = strip_v_prefix(version);
     if target == "Unreleased" {
@@ -142,7 +141,6 @@ pub(crate) fn render(sections: &[&Section], header: Option<&str>) -> String {
     out
 }
 
-#[allow(dead_code)]
 pub(crate) fn fetch_changelog(repo: &str, tag: &str) -> Result<String> {
     let url = format!("https://raw.githubusercontent.com/{repo}/{tag}/CHANGELOG.md");
     let resp = ureq::get(&url)
@@ -164,7 +162,6 @@ pub(crate) fn fetch_changelog(repo: &str, tag: &str) -> Result<String> {
 /// to swallow it. `portpool update` swallows it and prints a single-line
 /// fallback message; tests can assert on the rendered text directly without
 /// stdout capture.
-#[allow(dead_code)]
 pub(crate) fn fetch_and_show_since(
     repo: &str,
     current_tag: &str,

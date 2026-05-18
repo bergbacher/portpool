@@ -84,6 +84,14 @@ fn run() -> Result<ExitCode> {
             commands::update::cmd_update(check)?;
             Ok(ExitCode::SUCCESS)
         }
+        Commands::Changelog {
+            version,
+            since,
+            all,
+        } => {
+            commands::changelog::cmd_changelog(version.as_deref(), since.as_deref(), all)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Commands::Uninstall { yes } => {
             commands::uninstall::cmd_uninstall(yes)?;
             Ok(ExitCode::SUCCESS)

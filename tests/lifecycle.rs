@@ -427,3 +427,23 @@ echo fake
     );
     assert!(!state_dir.exists(), "state dir should still be cleaned");
 }
+
+#[test]
+fn changelog_without_install_metadata_and_no_env_bails() {
+    let repo_tmp = tempdir().unwrap();
+    let home_tmp = tempdir().unwrap();
+    let repo = repo_tmp.path().join("portpool-test");
+    fs::create_dir(&repo).unwrap();
+    init_repo(&repo);
+
+    // Run with $HOME pointed at an empty temp dir (no install.json) and an
+    // empty PORTPOOL_REPO that explicitly cancels the default fallback.
+    portpool(&repo, home_tmp.path())
+        .env("PORTPOOL_REPO", "")
+        .arg("changelog")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "could not determine installed version",
+        ));
+}
