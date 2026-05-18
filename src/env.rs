@@ -70,13 +70,11 @@ pub(crate) fn shell_quote(value: &str) -> String {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) enum Segment<'a> {
     Lit(&'a str),
     Ref(&'a str),
 }
 
-#[allow(dead_code)]
 pub(crate) fn parse_template(template: &str) -> anyhow::Result<Vec<Segment<'_>>> {
     use anyhow::bail;
     let mut segments = Vec::new();
@@ -114,6 +112,33 @@ pub(crate) fn parse_template(template: &str) -> anyhow::Result<Vec<Segment<'_>>>
         segments.push(Segment::Lit(&template[lit_start..]));
     }
     Ok(segments)
+}
+
+/// Resolves `${VAR}` references in `template` against `map`.
+///
+/// Defensive: returns `Err` for unknown references even though
+/// `PortConfig::load` is expected to catch unknown refs before
+/// values reach this function. Callers should treat unknown
+/// references in production paths as a missed validation step,
+/// not as a recoverable runtime condition.
+#[allow(dead_code)]
+pub(crate) fn substitute(
+    template: &str,
+    map: &std::collections::BTreeMap<String, String>,
+) -> anyhow::Result<String> {
+    use anyhow::bail;
+    let segments = parse_template(template)?;
+    let mut out = String::with_capacity(template.len());
+    for seg in segments {
+        match seg {
+            Segment::Lit(s) => out.push_str(s),
+            Segment::Ref(name) => match map.get(name) {
+                Some(v) => out.push_str(v),
+                None => bail!("undefined variable '{name}'"),
+            },
+        }
+    }
+    Ok(out)
 }
 
 fn is_valid_name(name: &str) -> bool {
@@ -349,5 +374,55 @@ mod tests {
     fn parse_template_invalid_name_leading_digit_errors() {
         let err = parse_template("${1PORT}").unwrap_err().to_string();
         assert!(err.contains("must match"), "got: {err}");
+    }
+
+    fn lookup(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn substitute_resolves_single_ref() {
+        let map = lookup(&[("PORT", "34127")]);
+        let out = substitute("http://localhost:${PORT}", &map).unwrap();
+        assert_eq!(out, "http://localhost:34127");
+    }
+
+    #[test]
+    fn substitute_resolves_multiple_refs() {
+        let map = lookup(&[("A", "1"), ("B", "2")]);
+        let out = substitute("${A}-${B}", &map).unwrap();
+        assert_eq!(out, "1-2");
+    }
+
+    #[test]
+    fn substitute_passes_through_no_refs() {
+        let map = lookup(&[]);
+        let out = substitute("plain text", &map).unwrap();
+        assert_eq!(out, "plain text");
+    }
+
+    #[test]
+    fn substitute_passes_through_literal_dollar() {
+        let map = lookup(&[]);
+        let out = substitute("$100", &map).unwrap();
+        assert_eq!(out, "$100");
+    }
+
+    #[test]
+    fn substitute_unknown_ref_errors() {
+        let map = lookup(&[("KNOWN", "1")]);
+        let err = substitute("${UNKNOWN}", &map).unwrap_err().to_string();
+        assert!(err.contains("undefined variable"), "got: {err}");
+        assert!(err.contains("UNKNOWN"), "got: {err}");
+    }
+
+    #[test]
+    fn substitute_propagates_parse_error() {
+        let map = lookup(&[]);
+        let err = substitute("${unterminated", &map).unwrap_err().to_string();
+        assert!(err.contains("unterminated"), "got: {err}");
     }
 }
