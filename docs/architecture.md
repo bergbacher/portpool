@@ -66,6 +66,15 @@ Loaded from `.ports.yml`.
 
 Defines which services need host ports and which environment variables should receive them.
 
+`PortConfig` carries an optional `env: BTreeMap<String, String>` field (serde default: empty map). Each entry is a template string whose `${VAR}` references are validated in `PortConfig::load` and resolved in `env_pairs()`.
+
+Key entities:
+
+- `pub(crate) const COMPOSE_PROJECT_NAME` — the single canonical spelling of the reserved variable name; used by both validation and resolution so the two sites cannot drift.
+- `PortConfig::template_namespace() -> BTreeSet<&str>` — returns the set of valid `${VAR}` names: `services[*].env` ∪ `{"COMPOSE_PROJECT_NAME"}`. Consulted by both `load()` (validation) and `env_pairs()` (resolution) via `crate::config::COMPOSE_PROJECT_NAME`.
+
+Validation in `load()` is fail-fast: the first bad entry bails with a user-actionable `anyhow` message. Error cases: empty or invalid key name, key that shadows a port-var or equals `COMPOSE_PROJECT_NAME`, unknown template reference, unterminated `${`, empty `${}`.
+
 ### App / Orchestration
 
 `src/app.rs`
@@ -91,6 +100,19 @@ The lease store is responsible for stable assignments and conflict avoidance. Th
 Writes `.portpool.env` from the current worktree's leases. Also manages `.portpool.env` in `.gitignore`.
 
 This module does not allocate ports; it only renders known state.
+
+`env_pairs(config, identity, leases)` builds the output vec in three phases:
+1. Port vars — one `(env_name, host_port)` pair per lease that matches a known service.
+2. `COMPOSE_PROJECT_NAME` — appended after port vars, referenced as `crate::config::COMPOSE_PROJECT_NAME`.
+3. Computed vars — each entry in `config.env` resolved via `substitute()` against the lookup built from phases 1+2, iterated in `BTreeMap` order (alphabetical by key).
+
+Template internals:
+
+- `Segment<'a>` — `Lit(&str)` | `Ref(&str)`, returned by `parse_template`.
+- `parse_template(template) -> Result<Vec<Segment>>` — strict parser: requires `[A-Z_][A-Z0-9_]*` ref names, errors on unterminated `${` or empty `${}`. Bare `$` not followed by `{` passes through as literal.
+- `substitute(template, &BTreeMap<String,String>) -> Result<String>` — resolves refs against the map; returns `Err` on an unknown ref even though `PortConfig::load` is expected to have caught unknown refs beforehand (defense in depth).
+
+A resolution failure inside `env_pairs()` (which would mean validation regressed) surfaces as a `panic!` rather than silently dropping the entry.
 
 ### Process Inspector
 
@@ -123,8 +145,8 @@ One file per subcommand. Each command function loads `App` (or `Identity` for `i
 
 Run `cargo test --locked --all-targets --all-features`. The suite has two layers:
 
-- **Unit tests** — `#[cfg(test)] mod tests` inline in each source module (41 tests across `identity.rs`, `config.rs`, `env.rs`, `lease.rs`, `app.rs`).
-- **Integration tests** — `tests/lifecycle.rs` (8 tests) exercises the compiled binary via `assert_cmd`, covering init/setup/status/release/clean lifecycle, `forget` and rename scenarios, and the `update --check` GH-API path.
+- **Unit tests** — `#[cfg(test)] mod tests` inline in each source module (73 tests across `identity.rs`, `config.rs`, `env.rs`, `lease.rs`, `app.rs`).
+- **Integration tests** — `tests/lifecycle.rs` (12 tests) exercises the compiled binary via `assert_cmd`, covering init/setup/status/release/clean lifecycle, `forget` and rename scenarios, the `update --check` GH-API path, `uninstall` variants, and an end-to-end `setup` with a computed env block.
 
 Both layers are hermetic: each test gets its own `tempfile::tempdir()` and an isolated `$HOME`, so tests share no filesystem state. DB-level hermeticity in `lease.rs` tests is enabled by `LeaseDb::open_at(path)`, which accepts an explicit SQLite path instead of deriving it from `state_dir()`.
 

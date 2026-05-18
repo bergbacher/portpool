@@ -109,6 +109,9 @@ fn validate_service_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+// TODO(refactor): `is_valid_env_key` and `is_valid_name` in `env.rs` are byte-for-byte identical.
+// Consolidate into one `pub(crate)` helper (promote `is_valid_name`, call it from here).
+// Deferred because it introduces shared API surface across the config/env module boundary.
 fn is_valid_env_key(key: &str) -> bool {
     let mut chars = key.chars();
     match chars.next() {

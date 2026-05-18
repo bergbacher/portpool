@@ -17,7 +17,8 @@ Responsibilities:
 - detect the Git repo and worktree
 - read `.ports.yml`
 - allocate or reuse stable host ports
-- write `.portpool.env`
+- resolve any computed env vars declared in the `env:` block of `.ports.yml`
+- write `.portpool.env` (port vars + `COMPOSE_PROJECT_NAME` + resolved computed vars)
 - ensure `.portpool.env` is ignored by Git
 - print assigned services and the Docker Compose project name
 
@@ -30,7 +31,7 @@ portpool setup
 
 ## `portpool env`
 
-Prints shell exports for the current worktree.
+Prints shell exports for the current worktree, including any computed env vars declared in `.ports.yml`.
 
 Example:
 
@@ -41,7 +42,7 @@ pnpm dev
 
 ## `portpool run -- <command>`
 
-Runs a command with the current worktree's generated env injected.
+Runs a command with the current worktree's generated env injected, including any computed env vars declared in `.ports.yml`.
 
 Example:
 
@@ -51,7 +52,7 @@ portpool run -- pnpm dev
 
 ## `portpool compose <args...>`
 
-Wraps Docker Compose with the correct project name and env file.
+Wraps Docker Compose with the correct project name and env file. The env file includes any computed env vars declared in `.ports.yml`.
 
 Example:
 
