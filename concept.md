@@ -255,7 +255,7 @@ install to ~/.local/bin by default
 write install metadata
 ```
 
-`portpool update` should download the correct artifact, verify it, and atomically replace the current binary when the installation is managed by Portpool.
+`portpool update` should download the correct artifact, verify it, and atomically replace the current binary when the installation is managed by Portpool. After a successful update, the relevant CHANGELOG sections (everything newer than the previously-installed version) are printed to stdout; after a fresh install, `install.sh` invokes `portpool changelog` as its final step so the just-installed release's notes appear immediately. Both are non-fatal: a network failure degrades to a one-line note and does not affect install or update success.
 
 ## Out Of Scope For V1
 

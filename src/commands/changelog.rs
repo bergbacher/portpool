@@ -53,6 +53,10 @@ pub(crate) fn cmd_changelog(version: Option<&str>, since: Option<&str>, all: boo
 ///
 /// An explicitly-empty `PORTPOOL_REPO` ("" not unset) skips step 3 and bails;
 /// it's the integration-test escape hatch for "no resolution path exists".
+///
+/// TODO(P2-structural): extract this into `crate::changelog::resolve_install_context()` so it
+/// lives alongside the other changelog machinery. Currently the only call site is here; revisit
+/// if `portpool update --check` ever needs to display available-release notes without installing.
 fn resolve_install_context() -> Result<(String, String)> {
     let metadata_path = crate::lease::state_dir()?.join("install.json");
     if metadata_path.exists() {

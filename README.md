@@ -118,6 +118,7 @@ portpool kill [service] [--docker] [--all] [--yes]
 portpool release
 portpool clean [--all]
 portpool forget [worktree-name] [--yes]
+portpool changelog [<version>] [--since <ver>] [--all]
 portpool update [--check]
 portpool uninstall [--yes]
 ```
