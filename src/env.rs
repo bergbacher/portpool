@@ -36,9 +36,21 @@ pub(crate) fn env_pairs(
         }
     }
     pairs.push((
-        "COMPOSE_PROJECT_NAME".to_string(),
+        crate::config::COMPOSE_PROJECT_NAME.to_string(),
         identity.compose_project_name.clone(),
     ));
+
+    // Computed vars: resolve each template against the pairs accumulated so
+    // far. PortConfig::load has already validated names and references, so
+    // an unknown ref here would mean validation regressed — surface it via
+    // panic rather than silently dropping the entry.
+    let lookup: std::collections::BTreeMap<String, String> = pairs.iter().cloned().collect();
+    for (key, template) in &config.env {
+        let value = substitute(template, &lookup).unwrap_or_else(|e| {
+            panic!("BUG: env template '{key}' should have been validated: {e}")
+        });
+        pairs.push((key.clone(), value));
+    }
     pairs
 }
 
@@ -67,6 +79,86 @@ pub(crate) fn shell_quote(value: &str) -> String {
         return value.to_string();
     }
     format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Segment<'a> {
+    Lit(&'a str),
+    Ref(&'a str),
+}
+
+pub(crate) fn parse_template(template: &str) -> anyhow::Result<Vec<Segment<'_>>> {
+    use anyhow::bail;
+    let mut segments = Vec::new();
+    let bytes = template.as_bytes();
+    let mut i = 0;
+    let mut lit_start = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'$' && i + 1 < bytes.len() && bytes[i + 1] == b'{' {
+            if i > lit_start {
+                segments.push(Segment::Lit(&template[lit_start..i]));
+            }
+            let name_start = i + 2;
+            let mut j = name_start;
+            while j < bytes.len() && bytes[j] != b'}' {
+                j += 1;
+            }
+            if j >= bytes.len() {
+                bail!("unterminated '${{' starting at offset {i}");
+            }
+            if j == name_start {
+                bail!("empty '${{}}' at offset {i}");
+            }
+            let name = &template[name_start..j];
+            if !is_valid_name(name) {
+                bail!("'${{}}' name '{name}' must match [A-Z_][A-Z0-9_]*");
+            }
+            segments.push(Segment::Ref(name));
+            i = j + 1;
+            lit_start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if lit_start < bytes.len() {
+        segments.push(Segment::Lit(&template[lit_start..]));
+    }
+    Ok(segments)
+}
+
+/// Resolves `${VAR}` references in `template` against `map`.
+///
+/// Defensive: returns `Err` for unknown references even though
+/// `PortConfig::load` is expected to catch unknown refs before
+/// values reach this function. Callers should treat unknown
+/// references in production paths as a missed validation step,
+/// not as a recoverable runtime condition.
+pub(crate) fn substitute(
+    template: &str,
+    map: &std::collections::BTreeMap<String, String>,
+) -> anyhow::Result<String> {
+    use anyhow::bail;
+    let segments = parse_template(template)?;
+    let mut out = String::with_capacity(template.len());
+    for seg in segments {
+        match seg {
+            Segment::Lit(s) => out.push_str(s),
+            Segment::Ref(name) => match map.get(name) {
+                Some(v) => out.push_str(v),
+                None => bail!("undefined variable '{name}'"),
+            },
+        }
+    }
+    Ok(out)
+}
+
+fn is_valid_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_uppercase() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
 #[cfg(test)]
@@ -113,7 +205,10 @@ mod tests {
                 },
             );
         }
-        PortConfig { services }
+        PortConfig {
+            services,
+            env: BTreeMap::new(),
+        }
     }
 
     #[test]
@@ -226,5 +321,217 @@ mod tests {
         assert!(!gitignore.exists());
         ensure_gitignore(dir.path()).unwrap();
         assert!(gitignore.exists());
+    }
+
+    #[test]
+    fn parse_template_literal_only() {
+        let segs = parse_template("hello world").unwrap();
+        assert_eq!(segs, vec![Segment::Lit("hello world")]);
+    }
+
+    #[test]
+    fn parse_template_single_ref() {
+        let segs = parse_template("${PORT}").unwrap();
+        assert_eq!(segs, vec![Segment::Ref("PORT")]);
+    }
+
+    #[test]
+    fn parse_template_mixed_segments() {
+        let segs = parse_template("http://localhost:${PORT}/path").unwrap();
+        assert_eq!(
+            segs,
+            vec![
+                Segment::Lit("http://localhost:"),
+                Segment::Ref("PORT"),
+                Segment::Lit("/path"),
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_template_multiple_refs() {
+        let segs = parse_template("${A}-${B}").unwrap();
+        assert_eq!(
+            segs,
+            vec![Segment::Ref("A"), Segment::Lit("-"), Segment::Ref("B"),]
+        );
+    }
+
+    #[test]
+    fn parse_template_literal_dollar_passes_through() {
+        let segs = parse_template("price is $100").unwrap();
+        assert_eq!(segs, vec![Segment::Lit("price is $100")]);
+    }
+
+    #[test]
+    fn parse_template_unterminated_brace_errors() {
+        let err = parse_template("foo ${BAR").unwrap_err().to_string();
+        assert!(err.contains("unterminated"), "got: {err}");
+    }
+
+    #[test]
+    fn parse_template_empty_braces_errors() {
+        let err = parse_template("${}").unwrap_err().to_string();
+        assert!(err.contains("empty"), "got: {err}");
+    }
+
+    #[test]
+    fn parse_template_invalid_name_lowercase_errors() {
+        let err = parse_template("${port}").unwrap_err().to_string();
+        assert!(err.contains("must match"), "got: {err}");
+    }
+
+    #[test]
+    fn parse_template_invalid_name_leading_digit_errors() {
+        let err = parse_template("${1PORT}").unwrap_err().to_string();
+        assert!(err.contains("must match"), "got: {err}");
+    }
+
+    fn lookup(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn substitute_resolves_single_ref() {
+        let map = lookup(&[("PORT", "34127")]);
+        let out = substitute("http://localhost:${PORT}", &map).unwrap();
+        assert_eq!(out, "http://localhost:34127");
+    }
+
+    #[test]
+    fn substitute_resolves_multiple_refs() {
+        let map = lookup(&[("A", "1"), ("B", "2")]);
+        let out = substitute("${A}-${B}", &map).unwrap();
+        assert_eq!(out, "1-2");
+    }
+
+    #[test]
+    fn substitute_passes_through_no_refs() {
+        let map = lookup(&[]);
+        let out = substitute("plain text", &map).unwrap();
+        assert_eq!(out, "plain text");
+    }
+
+    #[test]
+    fn substitute_passes_through_literal_dollar() {
+        let map = lookup(&[]);
+        let out = substitute("$100", &map).unwrap();
+        assert_eq!(out, "$100");
+    }
+
+    #[test]
+    fn substitute_unknown_ref_errors() {
+        let map = lookup(&[("KNOWN", "1")]);
+        let err = substitute("${UNKNOWN}", &map).unwrap_err().to_string();
+        assert!(err.contains("undefined variable"), "got: {err}");
+        assert!(err.contains("UNKNOWN"), "got: {err}");
+    }
+
+    #[test]
+    fn substitute_propagates_parse_error() {
+        let map = lookup(&[]);
+        let err = substitute("${unterminated", &map).unwrap_err().to_string();
+        assert!(err.contains("unterminated"), "got: {err}");
+    }
+
+    fn fixture_config_with_env(services: &[(&str, u16, &str)], env: &[(&str, &str)]) -> PortConfig {
+        let mut svc_map = BTreeMap::new();
+        for (name, target, env_name) in services {
+            svc_map.insert(
+                (*name).to_string(),
+                ServiceConfig {
+                    target: *target,
+                    env: (*env_name).to_string(),
+                    protocol: None,
+                },
+            );
+        }
+        let env_map: BTreeMap<String, String> = env
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        PortConfig {
+            services: svc_map,
+            env: env_map,
+        }
+    }
+
+    #[test]
+    fn env_pairs_no_env_block_unchanged() {
+        let identity = fixture_identity("main");
+        let config = fixture_config_with_env(&[("web", 3000, "PORT")], &[]);
+        let leases = vec![fixture_lease("web", 30000, 3000)];
+        let pairs = env_pairs(&config, &identity, &leases);
+        let names: Vec<&str> = pairs.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(names, vec!["PORT", "COMPOSE_PROJECT_NAME"]);
+    }
+
+    #[test]
+    fn env_pairs_computed_appended_after_port_and_cpn() {
+        let identity = fixture_identity("main");
+        let config = fixture_config_with_env(
+            &[("web", 3000, "PORT")],
+            &[("APP_URL", "http://localhost:${PORT}")],
+        );
+        let leases = vec![fixture_lease("web", 31000, 3000)];
+        let pairs = env_pairs(&config, &identity, &leases);
+        let names: Vec<&str> = pairs.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(names, vec!["PORT", "COMPOSE_PROJECT_NAME", "APP_URL"]);
+        let app_url = pairs.iter().find(|(k, _)| k == "APP_URL").unwrap();
+        assert_eq!(app_url.1, "http://localhost:31000");
+    }
+
+    #[test]
+    fn env_pairs_computed_alphabetical_among_themselves() {
+        let identity = fixture_identity("main");
+        let config = fixture_config_with_env(
+            &[("web", 3000, "PORT"), ("db", 5432, "POSTGRES_PORT")],
+            &[
+                ("ZED_URL", "z-${PORT}"),
+                ("ALPHA_URL", "a-${PORT}"),
+                ("MID_URL", "m-${POSTGRES_PORT}"),
+            ],
+        );
+        let leases = vec![
+            fixture_lease("web", 31000, 3000),
+            fixture_lease("db", 35432, 5432),
+        ];
+        let pairs = env_pairs(&config, &identity, &leases);
+        let pos = |name: &str| pairs.iter().position(|(k, _)| k == name).unwrap();
+        assert!(pos("ALPHA_URL") < pos("MID_URL"));
+        assert!(pos("MID_URL") < pos("ZED_URL"));
+        assert!(pos("COMPOSE_PROJECT_NAME") < pos("ALPHA_URL"));
+    }
+
+    #[test]
+    fn env_pairs_computed_resolves_compose_project_name_ref() {
+        let identity = fixture_identity("main");
+        let config = fixture_config_with_env(
+            &[("web", 3000, "PORT")],
+            &[("PROJECT", "${COMPOSE_PROJECT_NAME}")],
+        );
+        let leases = vec![fixture_lease("web", 30000, 3000)];
+        let pairs = env_pairs(&config, &identity, &leases);
+        let project = pairs.iter().find(|(k, _)| k == "PROJECT").unwrap();
+        assert_eq!(project.1, "test-repo-main-deadbeef");
+    }
+
+    #[test]
+    fn write_env_file_includes_computed_vars() {
+        let dir = tempdir().unwrap();
+        let mut identity = fixture_identity("main");
+        identity.repo_root = dir.path().to_path_buf();
+        let config = fixture_config_with_env(
+            &[("web", 3000, "PORT")],
+            &[("APP_URL", "http://localhost:${PORT}")],
+        );
+        let leases = vec![fixture_lease("web", 30000, 3000)];
+        write_env_file(&identity, &config, &leases).unwrap();
+        let content = std::fs::read_to_string(dir.path().join(ENV_FILE)).unwrap();
+        assert!(content.contains("PORT=30000"));
+        assert!(content.contains("APP_URL=http://localhost:30000"));
     }
 }
