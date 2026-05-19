@@ -8,6 +8,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Nothing yet.
 
+## [1.1.0] — 2026-05-19
+
+Two additive milestones: `.ports.yml` now supports computed env vars, and both `install.sh` and `portpool update` surface release notes automatically. Backward compatible — existing `.ports.yml` files and existing install flows keep working unchanged.
+
+### Added
+
+- **Computed env vars in `.ports.yml`** — optional top-level `env:` block whose entries map an env-var name to a `${VAR}` template referencing port-var names (any value declared under `services[*].env`) or the literal `COMPOSE_PROJECT_NAME`. Templates resolve at `portpool setup`; resolved values land in `.portpool.env` after `COMPOSE_PROJECT_NAME` and propagate through `portpool run`, `portpool compose`, and `portpool env` with no per-command change. Validation in `PortConfig::load` is fail-fast: empty/invalid keys, port-var collisions, reserved `COMPOSE_PROJECT_NAME`, malformed templates, and undefined references all bail at setup with an actionable message. See [docs/config.md](docs/config.md) "Computed env" for the full syntax.
+- **`portpool changelog [<version>] [--since <ver>] [--all]`** — prints release notes from the published `CHANGELOG.md`. Default prints the currently-installed version's section; `<version>` positional targets a specific release; `--since <ver>` prints every release strictly newer than `<ver>`, newest first; `--all` prints the file verbatim (including `[Unreleased]`). Source: `raw.githubusercontent.com/{repo}/{tag}/CHANGELOG.md`, where `(repo, tag)` resolves from `~/.local/state/portpool/install.json`, the `PORTPOOL_REPO` env var, or a compiled-in default.
+- **Post-update release-notes display** — `portpool update` now prints every release section strictly newer than the previously-installed version after a successful self-update. Network failures degrade to a one-line note (`(could not fetch release notes — run 'portpool changelog' later)`) so a flaky connection cannot retroactively fail a successful update.
+- **Post-install release-notes display** — `install.sh` calls `portpool changelog` as its final step so fresh installs end with the just-installed version's notes on stdout. Failure is non-fatal (`|| true`).
+
+### Architecture
+
+- New module `src/changelog.rs` — Keep-A-Changelog parser, version selectors (`select_version`, `select_since`), SemVer-component `compare`, renderer, raw.githubusercontent.com fetcher, and `fetch_and_show_since` orchestrator. Pure-logic functions and one I/O function (`fetch_changelog`) are cleanly separated.
+- `portpool changelog` dispatcher lives in `src/commands/changelog.rs`; resolves `(repo, tag)` via a three-step fallback chain (`install.json` → `PORTPOOL_REPO` → compiled default).
+- Test suite grew from 49 → 113 (100 unit, 13 integration). `changelog.rs` alone adds 27 unit tests covering parser edge cases (em-dash / en-dash / hyphen separators, footer link refs, `[Unreleased]` filtering, v-prefix normalization).
+
 ## [1.0.0] — 2026-05-17
 
 The first stable release.
@@ -61,5 +78,6 @@ The following are deferred to a future release (see [concept.md](concept.md) "Ou
 - Code signing / notarization (macOS Gatekeeper requires a one-time `xattr -d com.apple.quarantine` on first run)
 - "Orphan" port detection in `portpool status` (listeners on dynamic-range ports that have no lease)
 
-[Unreleased]: https://github.com/bergbacher/portpool/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/bergbacher/portpool/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/bergbacher/portpool/releases/tag/v1.1.0
 [1.0.0]: https://github.com/bergbacher/portpool/releases/tag/v1.0.0
