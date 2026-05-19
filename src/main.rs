@@ -3,6 +3,7 @@ use clap::Parser;
 use std::process::ExitCode;
 
 mod app;
+mod changelog;
 mod cli;
 mod commands;
 mod compose;
@@ -81,6 +82,14 @@ fn run() -> Result<ExitCode> {
         }
         Commands::Update { check } => {
             commands::update::cmd_update(check)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Changelog {
+            version,
+            since,
+            all,
+        } => {
+            commands::changelog::cmd_changelog(version.as_deref(), since.as_deref(), all)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Uninstall { yes } => {

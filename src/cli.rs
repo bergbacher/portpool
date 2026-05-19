@@ -72,6 +72,17 @@ pub(crate) enum Commands {
         #[arg(long)]
         check: bool,
     },
+    /// Print release notes from the published CHANGELOG.
+    Changelog {
+        /// A specific version to print (e.g. `1.0.0` or `v1.0.0`).
+        version: Option<String>,
+        /// Print every release strictly newer than this version, newest first.
+        #[arg(long, conflicts_with_all = ["version", "all"])]
+        since: Option<String>,
+        /// Print the entire CHANGELOG verbatim, including `[Unreleased]`.
+        #[arg(long, conflicts_with_all = ["version", "since"])]
+        all: bool,
+    },
     /// Remove portpool's local state, and the binary itself if it was
     /// installed by the official installer.
     Uninstall {

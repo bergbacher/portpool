@@ -1,3 +1,4 @@
+pub(crate) mod changelog;
 pub(crate) mod clean;
 pub(crate) mod compose;
 pub(crate) mod env;

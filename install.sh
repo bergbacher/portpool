@@ -91,3 +91,7 @@ esac
 
 echo "Installed portpool ${tag} to $bindir/portpool"
 echo "Run 'portpool init' inside a Git repo to get started."
+
+# Show release notes for the just-installed version. Silent on failure
+# so a network blip cannot retroactively fail a successful install.
+"$bindir/portpool" changelog 2>/dev/null || true

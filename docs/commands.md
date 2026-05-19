@@ -120,6 +120,21 @@ portpool forget                          # pick interactively
 portpool forget feature-cart --yes       # delete one worktree's leases
 ```
 
+## `portpool changelog`
+
+Print release notes from the published CHANGELOG.
+
+```text
+portpool changelog                Print the currently-installed version's section.
+portpool changelog <version>      Print a specific version (e.g. v1.0.0 or 1.0.0).
+portpool changelog --since <ver>  Print every release strictly newer than <ver>, newest first.
+portpool changelog --all          Print the entire CHANGELOG verbatim, including [Unreleased].
+```
+
+Source: `raw.githubusercontent.com/{repo}/{tag}/CHANGELOG.md`, where `(repo, tag)` come from `~/.local/state/portpool/install.json`, the `PORTPOOL_REPO` env var, or a compiled-in default. Network failures degrade to a one-line note on stderr — the command always exits 0 on success paths.
+
+The same machinery is invoked automatically after `portpool update` (for new sections since the previous installed version) and at the end of `install.sh` (for the just-installed version).
+
 ## `portpool update`
 
 Self-updates installations that were created by the official installer (`install.sh`).
